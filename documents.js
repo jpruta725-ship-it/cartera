@@ -65,12 +65,9 @@ async function docSaveFiles(cid,files){
  const sizeTotal=current.reduce((n,x)=>n+Number(x.size||0),0)+selected.reduce((n,x)=>n+x.size,0);
  if(sizeTotal>DOC_TOTAL)throw new Error('Los documentos del cliente superan el máximo de 45 MB.');
  selected.forEach(docCheck);
- let saved=0;
- for(const file of selected){
-  const entry={id:id(),clientId:cid,name:file.name.slice(0,180)||'Documento',type:docType(file),size:file.size,createdAt:Date.now(),blob:file};
-  await docPut(entry);saved++;
- }
- return saved;
+ const entries=selected.map(file=>({id:id(),clientId:cid,name:file.name.slice(0,180)||'Documento',type:docType(file),size:file.size,createdAt:Date.now(),blob:file}));
+ await docTransaction(store=>{for(const entry of entries)store.put(entry)},'readwrite');
+ return entries.length;
 }
 function docPickerMarkup(existing){return `<div class="field full doc-field"><label for="clientDocsInput">Documentos del cliente (opcional)</label>
  <div class="doc-upload"><span class="doc-upload-icon">▣</span><b>Adjuntar fotos o PDF</b><span>Identificación, comprobante de domicilio u otros documentos</span>
@@ -116,7 +113,7 @@ async function docRenderManager(cid){
  docRevokeUrls();
  try{
   const rows=await docForClient(cid);
-  if(!$('#clientDocList'))return;
+  if($('#clientDocList')!==listEl)return;
   listEl.innerHTML=rows.length?rows.map(x=>{
    const url=URL.createObjectURL(x.blob);docModalUrls.push(url);
    return `<article class="doc-row"><div class="doc-icon">${x.type==='application/pdf'?'PDF':'IMG'}</div><div class="doc-info"><b>${esc(x.name)}</b><small>${docFormatSize(x.size)} · ${new Date(x.createdAt).toLocaleDateString('es')}</small><div class="doc-links"><a href="${url}" target="_blank" rel="noopener noreferrer">Ver</a><a href="${url}" download="${esc(x.name)}">Guardar</a><button type="button" data-action="delete-client-doc:${esc(x.id)}" class="doc-remove">Eliminar</button></div></div></article>`;

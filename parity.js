@@ -16,7 +16,6 @@ data.loans.forEach(l=>{if(l.isClavo===undefined)l.isClavo=false;if(!Array.isArra
 const originalDueDates=dueDates;
 dueDates=function(l){
  if(Array.isArray(l.scheduleDates)&&l.scheduleDates.length)return l.scheduleDates.slice();
- if(l.frequency==='daily'){let d=parseDate(l.startDate),out=[];for(let i=0;i<Number(l.count);i++){d.setDate(d.getDate()+1);out.push(dateInput(d));}return out}
  return makeDueSchedule(l);
 };
 // Preserve precisely rounded individual installments when an Android JSON copy is converted.
@@ -135,7 +134,7 @@ function clientPicker(selectedId){return `<div class="field full"><label>Selecci
  return `<button type="button" class="client-option ${c.id===selectedId?'selected':''}" data-pick-client="${esc(c.id)}" data-filter="${esc((c.name+' '+c.phone).toLowerCase())}"><span class="brandicon client-avatar small-avatar">${esc(initials(c.name))}</span><span class="client-choice-text"><b>${esc(c.name)}</b><small>${esc(c.phone||'Sin teléfono')} · ${ls.length} créditos ${cl?' · ⚠ '+cl+' Clavos':''}</small></span><span class="choice-mark">✓</span></button>`;
  }).join('')}</div><p id="clientRisk" class="sub"></p></div>`}
 function makeDueSchedule(l){let initial=parseDate(l.firstDueDate||l.startDate),date=new Date(initial);let dates=[];
- const weekly=(l.weeklyDays||[]).map(Number),month=(l.monthDays||[]).map(Number).sort((a,b)=>a-b);
+ const weekly=(l.weeklyDays||[]).map(Number).map(n=>n===7?0:n),month=(l.monthDays||[]).map(Number).sort((a,b)=>a-b);
  // The chosen first collection date is exact, even when it is on a different weekday.
  if(l.firstDueDate){dates.push(l.firstDueDate);date=parseDate(l.firstDueDate)}
  let attempts=0;
@@ -175,11 +174,13 @@ addLoan=function(existing=null,clientId=null){
  <div class="field full" id="monthPicker"><label>Días de cobro del mes · 1 a 31</label><div class="checkrow month-picker">${months}</div></div>
  ${field('Notas','notes',l.notes||'','textarea',{full:true})}
  <div class="field full"><div class="note" id="loanPreview">El total y la cuota se calcularán automáticamente.</div></div></div>`,existing?'Guardar cambios':'Crear crédito',(f)=>{
+  if(isDayClosed()){notify('Caja cerrada. No se guardó el crédito.');return}
   const principal=round(Number(f.get('principal'))),interest=Number(f.get('interest')),count=Number(f.get('count'));
   const c=client(f.get('clientId'));
   if(!c){notify('Selecciona un cliente de la lista.');return}
   if(!Number.isFinite(principal)||principal<=0||principal>1e9||!Number.isFinite(interest)||interest<0||interest>1000||!Number.isInteger(count)||count<1||count>500){notify('Revisa capital, interés y número de cuotas.');return}
-  const firstDue=f.get('firstDueDate');if(firstDue && firstDue<f.get('startDate')){notify('La primera fecha de cobro no puede ser anterior al crédito.');return}
+  if(!miCarteraStrictDate(f.get('startDate'))||f.get('startDate')>today()){notify('La fecha del crédito debe ser válida y no futura.');return}
+  const firstDue=f.get('firstDueDate');if(firstDue&&!miCarteraStrictDate(firstDue)){notify('Revisa la primera fecha de cobro.');return}if(firstDue && firstDue<f.get('startDate')){notify('La primera fecha de cobro no puede ser anterior al crédito.');return}
   if(existing && round(principal*(1+interest/100))<paid(existing.id)-.005){notify('El total no puede ser menor que los abonos recibidos.');return}
   const vals={clientId:c.id,title:String(f.get('title')||'').trim()||'Crédito',principal,interest:round(interest),count,frequency:f.get('frequency'),startDate:f.get('startDate'),firstDueDate:firstDue,weeklyDays:f.getAll('weeklyDays').map(Number),monthDays:f.getAll('monthDays').map(Number),notes:String(f.get('notes')||'').trim()};
   vals.scheduleDates=makeDueSchedule(vals);vals.scheduleAmounts=makeAmounts(vals);
@@ -234,19 +235,19 @@ function readAndroidBackup(d){
  const converted=emptyData(), c100=n=>round(Number(n||0)/100);
  const clampNum=n=>Number.isFinite(+n)?Number(n):0;
  const csvNums=s=>String(s||'').split(/[,;\s]+/).filter(Boolean).map(Number).filter(x=>Number.isInteger(x));
- converted.clients=source.clients.map(c=>({id:String(c.id),name:String(c.name||''),phone:String(c.phone||''),document:String(c.document||''),address:String(c.address||''),reference:String(c.extraInfo||''),notes:String(c.notes||''),createdAt:c.createdDate||today()}));
+ converted.clients=source.clients.map(c=>({id:String(c.id),name:String(c.name||''),phone:String(c.phone||''),document:String(c.document||''),address:String(c.address||''),mapUrl:String(c.mapUrl||''),reference:String(c.extraInfo||''),notes:String(c.notes||''),createdAt:c.createdDate||today()}));
  converted.loans=source.loans.map(l=>{const scheduled=Array.isArray(l.installments)?l.installments:[];const f={'Diaria':'daily','Semanal':'weekly','Quincenal':'fortnightly','Mensual':'monthly'}[l.frequency]||'weekly';
- const amount=c100(l.capital);return {id:String(l.id),clientId:String(l.clientId),title:'Crédito',principal:amount,interest:clampNum(l.rate),count:scheduled.length||1,startDate:l.created||today(),frequency:f,notes:'Importado de Android',weeklyDays:csvNums(l.weeklyDays).map(n=>n===7?0:n),monthDays:csvNums(f==='fortnightly'?l.fortnightlyDays:l.monthlyDays),isClavo:!!l.isClavo,clavoSince:l.clavoSince||'',clavoNote:l.clavoNote||'',scheduleDates:scheduled.map(i=>i.dueDate),scheduleAmounts:scheduled.map(i=>c100(i.amount)),createdAt:clampNum(l.issuedAtMillis)};
+ const amount=c100(l.capital);return {id:String(l.id),clientId:String(l.clientId),title:'Crédito',principal:amount,interest:clampNum(l.rate),count:scheduled.length||1,startDate:l.created||today(),frequency:f,notes:'Importado de Android',renewalOf:String(l.renewalOf||''),weeklyDays:csvNums(l.weeklyDays).map(n=>n===7?0:n),monthDays:csvNums(f==='fortnightly'?l.fortnightlyDays:l.monthlyDays),isClavo:!!l.isClavo,clavoSince:l.clavoSince||'',clavoNote:l.clavoNote||'',scheduleDates:scheduled.map(i=>i.dueDate),scheduleAmounts:scheduled.map(i=>c100(i.amount)),createdAt:clampNum(l.issuedAtMillis)};
  });
  converted.payments=source.loans.flatMap(l=>(l.payments||[]).map(p=>({id:String(p.id),loanId:String(l.id),amount:c100(p.amount),date:p.date||today(),note:String(p.note||''),receipt:'',fileName:'',createdAt:clampNum(p.recordedAtMillis)})));
- const signs={'Ingreso':1,'Egreso':-1,'Aporte a caja base':1,'Desembolso préstamo':-1,'Anulación préstamo':1,'Reversión abonos cerrados':-1,'Abono eliminado del periodo':-1,'Ampliación capital préstamo':-1,'Reducción capital préstamo':1};
- converted.movements=source.cashMovements.map(m=>{const sign=signs[m.type]||0,kind=['Ingreso','Egreso','Aporte a caja base'].includes(m.type)?m.type:'Ajuste';return {id:String(m.id),date:m.date||today(),kind,amount:kind==='Ajuste'?c100(m.amount)*sign:c100(m.amount),concept:String(m.description||m.type),createdAt:clampNum(m.recordedAtMillis),system:kind==='Ajuste'||m.type==='Desembolso préstamo',loanId:''}});
+ const signs={'Ingreso':1,'Egreso':-1,'Aporte a caja base':1,'Desembolso préstamo':-1,'Anulación préstamo':1,'Reversión abonos cerrados':-1,'Abono eliminado del periodo':0,'Descuento Clavo':-1,'Reversión descuento Clavo':1,'Ampliación capital préstamo':-1,'Reducción capital préstamo':1};
+ converted.movements=source.cashMovements.map(m=>{const sign=signs[m.type]||0,kind=m.type==='Desembolso préstamo'?'Egreso':['Ingreso','Egreso','Aporte a caja base'].includes(m.type)?m.type:'Ajuste';return {id:String(m.id),date:m.date||today(),kind,amount:kind==='Ajuste'?c100(m.amount)*sign:c100(m.amount),concept:String(m.description||m.type),createdAt:clampNum(m.recordedAtMillis),system:kind==='Ajuste'||m.type==='Desembolso préstamo',loanId:String(m.relatedLoanId||'')}});
  converted.closes=(source.cashClosures||[]).map(c=>({id:String(c.id),date:c.date||today(),closedAt:clampNum(c.closedAtMillis),cashBase:c100(c.endingBalance),collected:c100(c.collected),count:clampNum(c.collectionCount),missing:c100(c.missing),expenses:c100(c.expenses),income:c100(c.income),newClients:clampNum(c.newClients),notes:'Cierre importado de Android'}));
  const closures=[...(source.cashClosures||[])].sort((a,b)=>Number(b.closedAtMillis||0)-Number(a.closedAtMillis||0));const last=closures[0],cutoff=last?Number(last.closedAtMillis):0;
  const bases=Array.isArray(source.cashBases)?source.cashBases:[];
  const startBase=last?c100(last.endingBalance):c100(bases.length?bases[bases.length-1].amount:0);
  const receipts=converted.payments.filter(p=>{const match=source.loans.find(l=>l.id===p.loanId);return match?.payments?.some(x=>x.id===p.id&&x.receiptUri)}).length;
- converted.cashBase=round(startBase+converted.payments.filter(p=>p.createdAt>cutoff).reduce((s,p)=>s+Number(p.amount),0)+converted.movements.filter(m=>m.createdAt>cutoff).reduce((s,m)=>s+(m.kind==='Egreso'?-m.amount:m.amount),0));
+ converted.cashBase=round(startBase+converted.payments.filter(p=>p.createdAt>=cutoff).reduce((s,p)=>s+Number(p.amount),0)+converted.movements.filter(m=>m.createdAt>=cutoff).reduce((s,m)=>s+(m.kind==='Egreso'?-m.amount:m.amount),0));
  if(!Number.isFinite(converted.cashBase))throw Error('Caja inválida en copia Android');
  return {converted,receipts};
 }
@@ -280,12 +281,12 @@ handleAction=function(action){
  if(action==='open-charts'){closeModal();showTab('charts');return}
  if(action==='go-dashboard'){closeModal();showTab('dashboard');return}
  if(action==='dashboard-clavos'){loanPortfolio='clavos';closeModal();showTab('loans');return}
- if(action.startsWith('loan-portfolio:')){loanPortfolio=action.split(':')[1];renderLoans();return}
- if(action.startsWith('collection-portfolio:')){collectionPortfolio=action.split(':')[1];renderCollections();return}
- if(action.startsWith('loan-filter:')){loanViewFilter=action.split(':')[1];renderLoans();return}
- if(action.startsWith('collection-filter:')){collectionDueFilter=action.split(':')[1];renderCollections();return}
- if(action.startsWith('collection-menu:')){collectionMenu(action.split(':')[1]);return}
- if(action.startsWith('toggle-clavo:')){clavoDialog(action.split(':')[1]);return}
+ if(action.startsWith('loan-portfolio:')){loanPortfolio=action.slice(action.indexOf(':')+1);renderLoans();return}
+ if(action.startsWith('collection-portfolio:')){collectionPortfolio=action.slice(action.indexOf(':')+1);renderCollections();return}
+ if(action.startsWith('loan-filter:')){loanViewFilter=action.slice(action.indexOf(':')+1);renderLoans();return}
+ if(action.startsWith('collection-filter:')){collectionDueFilter=action.slice(action.indexOf(':')+1);renderCollections();return}
+ if(action.startsWith('collection-menu:')){collectionMenu(action.slice(action.indexOf(':')+1));return}
+ if(action.startsWith('toggle-clavo:')){clavoDialog(action.slice(action.indexOf(':')+1));return}
  return handleOriginalAction(action);
 };
 // Persistent searches: the header and controls scroll off naturally with the list.

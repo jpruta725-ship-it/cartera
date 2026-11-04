@@ -4,7 +4,7 @@
 (function () {
   const price = n => money(round(Number(n) || 0));
   const sum = (arr, fn) => round(arr.reduce((s, v) => s + Number(fn(v) || 0), 0));
-  const isDisbursement = m => m.kind === 'Egreso' && Boolean(m.loanId) && /capital entregado|desembolso/i.test(m.concept || '');
+  const isDisbursement = m => m.kind === 'Egreso' && Boolean(m.loanId);
   const operationalExpense = m => m.kind === 'Egreso' && !isDisbursement(m);
   const operationalIncome = m => m.kind === 'Ingreso' || m.kind === 'Aporte a caja base';
   const adjustAmount = m => m.kind === 'Ajuste' ? Number(m.amount) || 0 : 0;

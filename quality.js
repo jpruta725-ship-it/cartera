@@ -3,13 +3,13 @@
  * Capa de interfaz y precisión; no cambia KEY, datos almacenados ni formato de respaldo.
  */
 (function () {
-  const RELEASE='3.4.4';
+  const RELEASE='3.5.3';
   // Protección adicional: impedir sobrescribir datos locales no legibles y evitar
   // que un fallo de espacio en Safari parezca un pago/cambio guardado con éxito.
   let durableRaw=null,storageUnreadable=false;
   try{
     durableRaw=localStorage.getItem(KEY);
-    if(durableRaw)JSON.parse(durableRaw);
+    if(durableRaw){const x=JSON.parse(durableRaw);if(!x||!['clients','loans','payments','movements','closes'].every(k=>Array.isArray(x[k])&&x[k].every(r=>r&&typeof r==='object')))throw Error('Estructura inválida')}
   }catch(err){storageUnreadable=true}
   const previousSave=save;
   save=function(){
@@ -149,7 +149,7 @@
           const response=await fetch('./index.html?version_check='+Date.now(),{cache:'no-store'});
           if(!response.ok)throw new Error('No hay conexión con la publicación');
           const html=await response.text();
-          const match=html.match(/<title>Mi Cartera · iPhone ([0-9.]+)<\/title>/);
+          const match=html.match(/<title>Mi Cartera · (?:iPhone|PC) ([0-9.]+)<\/title>/);
           if(!match){notify('No se pudo identificar la versión publicada.');return}
           if(match[1]===RELEASE){notify('GitHub ya publica Mi Cartera '+RELEASE+'.');return}
           if(confirm('Versión instalada: '+RELEASE+'; publicación: '+match[1]+'. ¿Recargar la aplicación para aplicar cambios?')){
@@ -183,8 +183,8 @@
     beforeSettings();
     const root=$('#settings');
     if(root){
-      root.querySelectorAll('.sub').forEach(el=>{el.textContent=el.textContent.replace(/Versión iPhone (?:2\.8|3\.0|3\.1|3\.2)/g,'Versión iPhone '+RELEASE)});
-      root.insertAdjacentHTML('beforeend',`<div class="card"><div class="cardtitle">Versión ${RELEASE} · seguridad y diagnóstico</div><p class="sub">Ahora puedes guardar el enlace de Google Maps de cada cliente y abrir su ubicación desde la ficha. Se conservan los cobros separados, categorías y reportes. Exporta respaldos periódicos fuera de Safari.</p>${btn('Comprobar versión publicada','check-release','secondary')}</div>`);
+      root.querySelectorAll('.sub').forEach(el=>{el.textContent=el.textContent.replace(/Versión iPhone [0-9.]+/g,'Versión iPhone '+RELEASE)});
+      root.insertAdjacentHTML('beforeend',`<div class="card"><div class="cardtitle">Versión ${RELEASE} · seguridad y diagnóstico</div><p class="sub">Cobros sin filtros de fecha, liquidación al renovar, validación de fechas y protección frente a cambios desde otra pestaña. Exporta respaldos periódicos fuera del navegador.</p>${btn('Comprobar versión publicada','check-release','secondary')}</div>`);
     }
   };
   render();

@@ -4,7 +4,7 @@
  * El diagnóstico no reescribe ni sanea datos: informa de posibles errores.
  */
 (function(){
- const RELEASE='3.4.4';
+ const RELEASE='3.5.3';
  const FINANCIAL_BACKUP_MAX=12*1024*1024;
  const MAX_RECORDS=25000;
  const MAX_AMOUNT=1e12;
@@ -72,10 +72,10 @@
    if(l.weeklyDays!==undefined&&!validDays(l.weeklyDays,0,7))report('error',where,'Días semanales inválidos.');
    if(l.monthDays!==undefined&&!validDays(l.monthDays,1,31))report('error',where,'Días mensuales inválidos.');
    if(l.scheduleDates!==undefined){
-    if(!Array.isArray(l.scheduleDates)||l.scheduleDates.length!==l.count){report('warning',where,'El número de fechas programadas no coincide con las cuotas.');}
+    if(!Array.isArray(l.scheduleDates)||l.scheduleDates.length!==l.count){report(strict?'error':'warning',where,'El número de fechas programadas no coincide con las cuotas.');}
     else{
      if(!l.scheduleDates.every(realDay))report('error',where,'El calendario tiene fechas inválidas.');
-     else if(l.scheduleDates.some((dt,i)=>i>0&&dt<=l.scheduleDates[i-1]))report('warning',where,'Las fechas programadas no están en orden.');
+     else if(l.scheduleDates.some((dt,i)=>i>0&&dt<=l.scheduleDates[i-1]))report(strict?'error':'warning',where,'Las fechas programadas no están en orden.');
     }
    }
    if(l.scheduleAmounts!==undefined){
@@ -84,7 +84,7 @@
     }else if(numeric(l.principal)&&numeric(l.interest)){
      const expected=Math.round(l.principal*(1+l.interest/100)*100);
      const scheduled=Math.round(l.scheduleAmounts.reduce((sum,n)=>sum+n,0)*100);
-     if(Math.abs(expected-scheduled)>5)report('warning',where,'La suma de las cuotas no coincide exactamente con el total del crédito.');
+     if(expected!==scheduled)report(strict?'error':'warning',where,'La suma de las cuotas no coincide exactamente con el total del crédito.');
     }
    }
   }
@@ -101,7 +101,7 @@
    const l=loanById.get(lid);
    if(l && numeric(l.principal)&&numeric(l.interest)){
     const expected=Math.round(l.principal*(1+l.interest/100)*100);
-    if(Math.round(sum*100)>expected+2)report('error','Abonos',`Los abonos superan el total del crédito ${String(l.title||lid).slice(0,30)}.`);
+    if(Math.round(sum*100)>expected)report('error','Abonos',`Los abonos superan el total del crédito ${String(l.title||lid).slice(0,30)}.`);
    }
   }
   for(const m of collections.movements){
@@ -140,8 +140,7 @@
  // Preserve the existing format and Android JSON conversion before adding checks.
  const oldValidator=backupIsValid;
  backupIsValid=function(candidate){
-  if(!oldValidator(candidate))return false;
-  return integrityReport(candidate,true).ready;
+  try {if(!oldValidator(candidate))return false;return integrityReport(candidate,true).ready;} catch {return false;}
  };
 
  // Cache only deterministic schedules. The fingerprints detect in-place edits.

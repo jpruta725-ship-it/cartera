@@ -22,11 +22,15 @@
   const hexToBytes = hex => new Uint8Array(hex.match(/.{2}/g).map(x => parseInt(x, 16)));
   const validPin = pin => /^\d{6}$/.test(String(pin || ''));
   const cryptoReady = () => Boolean(window.crypto && crypto.subtle && crypto.getRandomValues);
+  let securityReadError=false;
   const readSecurity = () => {
     try {
-      const v = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-      return v && v.version === 1 && typeof v.hash === 'string' && /^[0-9a-f]{64}$/.test(v.hash) && /^[0-9a-f]{32}$/.test(v.salt) && Number.isInteger(v.iterations) && v.iterations >= 100000 ? v : null;
-    } catch (_) { return null; }
+      const raw=localStorage.getItem(STORAGE_KEY);
+      if(raw===null)return null;
+      const v=JSON.parse(raw);
+      if(v && v.version===1 && typeof v.hash==='string' && /^[0-9a-f]{64}$/.test(v.hash) && /^[0-9a-f]{32}$/.test(v.salt) && Number.isInteger(v.iterations) && v.iterations>=100000 && v.iterations<=2000000)return v;
+      throw Error('Configuración de acceso inválida');
+    } catch (_) { securityReadError=true;return null; }
   };
   let config = readSecurity();
   let unlocked = !config;
@@ -64,6 +68,10 @@
     return {version:1, salt, hash:await hashPin(pin, salt), iterations:ITERATIONS, discreet:Boolean(discreet), idleLockSeconds:config ? idleSeconds(config) : DEFAULT_IDLE_SECONDS, lockOnExit:lockOnExitEnabled(config)};
   }
   function showGate() {
+    if(securityReadError){
+      document.body.classList.add('mc-locked');document.documentElement.classList.remove('mc-prelocked');gate.hidden=false;
+      gate.innerHTML='<section class="security-panel" role="alert"><h2>No se pudo leer la protección</h2><p>Por seguridad, la cartera permanece bloqueada. Cierra y vuelve a abrir la aplicación. Si persiste, conserva tus datos y utiliza tu respaldo en otra instalación.</p></section>';return;
+    }
     const protectedNow = !!config && !unlocked;
     document.body.classList.toggle('mc-locked', protectedNow);
     document.documentElement.classList.remove('mc-prelocked');
@@ -235,7 +243,7 @@
   };
   const previousAction = handleAction;
   handleAction = function (action) {
-    if (config && !unlocked) return;
+    if (securityReadError || (config && !unlocked)) return;
     if (action==='security-setup') return setupPin();
     if (action==='security-change') return changePin();
     if (action==='security-disable') return disablePin();
@@ -311,5 +319,5 @@
   if(currentTab==='settings')renderSettings();
 
   // Read-only testing/diagnostics, not a bypass for unlocking.
-  window.MiCarteraAccessStatus=()=>({configured:Boolean(config),locked:Boolean(config&&!unlocked),discreet:Boolean(config?.discreet),idleLockSeconds:idleSeconds(config),lockOnExit:lockOnExitEnabled(config)});
+  window.MiCarteraAccessStatus=()=>({configured:Boolean(config),locked:Boolean(securityReadError||(config&&!unlocked)),discreet:Boolean(config?.discreet),idleLockSeconds:idleSeconds(config),lockOnExit:lockOnExitEnabled(config)});
 })();

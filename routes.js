@@ -9,11 +9,16 @@
   const CLONE = obj => JSON.parse(JSON.stringify(obj));
   const cleanName = str => String(str || '').trim().replace(/\s+/g, ' ').slice(0, 60);
   const validRecords = x => x && typeof x === 'object' &&
-    ['clients','loans','payments','movements','closes'].every(key => Array.isArray(x[key])) &&
+    ['clients','loans','payments','movements','closes'].every(key => Array.isArray(x[key])&&x[key].every(r=>r&&typeof r==='object')) &&
     Number.isFinite(Number(x.cashBase));
   let registry = null;
   let ready = false;
   let bootError = '';
+  let changedElsewhere=false,storedSnapshot;
+  function writeRegistry(raw){localStorage.setItem(ROUTES_KEY,raw);storedSnapshot=raw;}
+
+  window.addEventListener('storage',event=>{if(event.key===ROUTES_KEY||event.key===null){changedElsewhere=true;notify('Los datos cambiaron en otra pestaña. Recarga antes de guardar.');}});
+  function requireCurrentTab(){if(storedSnapshot!==undefined&&localStorage.getItem(ROUTES_KEY)!==storedSnapshot)changedElsewhere=true;if(changedElsewhere)throw Error('Los datos cambiaron en otra pestaña. Recarga esta página antes de continuar.');}
 
   try {
     const previous = localStorage.getItem(ROUTES_KEY);
@@ -27,30 +32,28 @@
       data = CLONE(registry.routes.find(r => r.id === registry.activeId).data);
       ready = true;
     } else {
+      const legacyRaw=localStorage.getItem(KEY);
+      if(legacyRaw){const legacy=JSON.parse(legacyRaw);if(!validRecords(legacy))throw Error('La cartera anterior no es válida; no se migró ni sobrescribió.')}
       // Migración no destructiva: la cartera existente pasa a ser "Ruta principal".
       registry = {version:1,activeId:'ruta-principal',routes:[{id:'ruta-principal',name:'Ruta principal',notes:'Cartera anterior a las rutas',data:CLONE(data)}]};
-      localStorage.setItem(ROUTES_KEY,JSON.stringify(registry));
+      writeRegistry(JSON.stringify(registry));
       ready = true;
     }
   } catch (err) {
     bootError = String(err?.message || err);
-    // Si ya había datos de rutas y no son legibles, nunca se sobrescriben.
-    if (localStorage.getItem(ROUTES_KEY) !== null) {
-      ready = false;
-    } else {
-      // Si se agotó espacio para migrar, continuar con la cartera anterior.
-      ready = false;
-    }
+    ready = false;
   }
+  try{storedSnapshot=localStorage.getItem(ROUTES_KEY)}catch(_){}
   const currentRoute = () => registry?.routes?.find(r => r.id === registry.activeId);
   function saveRoutes() {
+    requireCurrentTab();
     if (!ready) return false;
     const current = currentRoute();
     if (!current) return false;
     const prior = CLONE(current.data);
     current.data = CLONE(data);
     try {
-      localStorage.setItem(ROUTES_KEY, JSON.stringify(registry));
+      writeRegistry(JSON.stringify(registry));
       return true;
     } catch (err) {
       current.data = prior;
@@ -61,6 +64,7 @@
   }
   const legacySave = save;
   if (ready) save = saveRoutes;
+  else save=function(){notify('No se puede guardar: las rutas no se cargaron. Recarga la aplicación y revisa el respaldo.');throw Error('Rutas no disponibles');};
 
   function routeStats(r) {
     const x = r.data;
@@ -72,7 +76,7 @@
     return {clients:x.clients.length,loans:x.loans.length,pending:sum/100, cash:Number(x.cashBase)||0};
   }
   function saveRegistryMetadata() {
-    try {localStorage.setItem(ROUTES_KEY, JSON.stringify(registry));return true}
+    try {requireCurrentTab();writeRegistry(JSON.stringify(registry));return true}
     catch(err){notify('No se pudieron guardar los cambios de rutas: comprueba el espacio libre.');return false}
   }
   function switchRoute(rid) {
@@ -213,7 +217,7 @@
     const amber=eligible.filter(x=>x.q.label==='Regular').length;
     const red=eligible.filter(x=>x.q.label==='Malo').length;
     const pending=scored.length-eligible.length;
-    root.insertAdjacentHTML('afterbegin',`<div class="card route-quality-overview"><div class="cardtitle">Puntualidad de clientes · ${esc(currentRoute().name)}</div>
+    root.insertAdjacentHTML('afterbegin',`<div class="card route-quality-overview"><div class="cardtitle">Puntualidad de clientes · ${esc(currentRoute()?.name||'Ruta no disponible')}</div>
      <p class="sub">Resumen según los pagos registrados de esta ruta. No determina automáticamente a quién conceder créditos.</p>
      <div class="detailgrid"><div class="detailbox"><small>Bueno</small><b class="green-val">${green}</b></div><div class="detailbox"><small>Regular</small><b>${amber}</b></div><div class="detailbox"><small>Malo</small><b>${red}</b></div><div class="detailbox"><small>Historial insuficiente</small><b>${pending}</b></div></div>
      ${scored.length?`<div class="quality-history">${scored.sort((a,b)=>a.c.name.localeCompare(b.c.name)).map(({c,q})=>`<div class="row"><div><b>${esc(c.name)}</b><div class="sub">${q.reviewed} crédito(s) evaluado(s) · ${q.late} con atrasos</div></div><span class="pill ${q.tone==='neutral'?'':q.tone}">${q.score===null?'—':q.score+'/100'} · ${esc(q.label)}</span></div>`).join('')}</div>`:'<p class="sub">Registra clientes y créditos para ver el informe.</p>'}
@@ -273,7 +277,6 @@
     try{saveRoutes();await oldExportBackup()}catch(err){alert('No se pudo exportar esta ruta: '+String(err.message||err))}
   }
   async function restoreAll(pack) {
-    if(!ready)throw Error('El registro local de rutas no se pudo abrir');
     if(pack.format!=='micartera.rutas.v1'||pack.version!==1||!Array.isArray(pack.routes)||!pack.routes.length||pack.routes.length>ROUTE_LIMIT)throw Error('El archivo no es un respaldo completo de rutas');
     const ids=new Set(),names=new Set(),clientIds=new Set();
     for(const r of pack.routes){
@@ -286,16 +289,16 @@
     if(!ids.has(pack.activeId))throw Error('No se reconoce la ruta activa del respaldo');
     const attached=docVerifyBackup(pack.clientDocuments||[],clientIds);
     if(!confirm(`RESTAURAR ${pack.routes.length} RUTAS Y ${attached.length} DOCUMENTOS.\n\nEsto REEMPLAZA TODAS las rutas y documentos actuales de este iPhone. Exporta primero un respaldo externo. ¿Continuar?`))return;
-    const old=localStorage.getItem(ROUTES_KEY),oldReg=registry,oldData=data;
+    const old=localStorage.getItem(ROUTES_KEY),oldReg=registry,oldData=data,oldReady=ready,oldBoot=bootError,oldSave=save;
     const incoming={version:1,activeId:pack.activeId,routes:CLONE(pack.routes)};
     try{
-      localStorage.setItem(ROUTES_KEY,JSON.stringify(incoming));
+      requireCurrentTab();writeRegistry(JSON.stringify(incoming));
       await docReplaceAll(attached);
-      registry=incoming;data=CLONE(currentRoute().data);
+      registry=incoming;data=CLONE(currentRoute().data);ready=true;bootError='';save=saveRoutes;
       closeModal();showTab('dashboard');notify('Rutas y documentos restaurados correctamente');
     }catch(err){
-      try{old===null?localStorage.removeItem(ROUTES_KEY):localStorage.setItem(ROUTES_KEY,old)}catch(_){ }
-      registry=oldReg;data=oldData;
+      try{if(localStorage.getItem(ROUTES_KEY)===JSON.stringify(incoming)){old===null?localStorage.removeItem(ROUTES_KEY):writeRegistry(old);storedSnapshot=old}}catch(_){ }
+      registry=oldReg;data=oldData;ready=oldReady;bootError=oldBoot;save=oldSave;
       throw err;
     }
   }
@@ -359,7 +362,7 @@
   const oldSettings=renderSettings;
   renderSettings=function(){oldSettings();
     const root=$('#settings');if(root&&ready){
-      root.insertAdjacentHTML('afterbegin',`<div class="card"><div class="row"><div><div class="cardtitle">Rutas de cobranza</div><p class="sub">Ruta actual: <b>${esc(currentRoute().name)}</b>. Todas las rutas tienen información financiera independiente.</p></div>${btn('Administrar rutas','open-routes','secondary small')}</div></div>`);
+      root.insertAdjacentHTML('afterbegin',`<div class="card"><div class="row"><div><div class="cardtitle">Rutas de cobranza</div><p class="sub">Ruta actual: <b>${esc(currentRoute()?.name||'Ruta no disponible')}</b>. Todas las rutas tienen información financiera independiente.</p></div>${btn('Administrar rutas','open-routes','secondary small')}</div></div>`);
     }
   };
   const oldAppMenu=openAppMenu;

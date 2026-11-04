@@ -1,12 +1,14 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#F4F7FF"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Mi Cartera"><script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0B1220"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Mi Cartera"><script>
 // Ocultar toda la pantalla antes de cargar la lógica si ya existe un PIN.
 try { if (localStorage.getItem('micartera.security.pin.v1')) document.documentElement.classList.add('mc-prelocked'); } catch (_) {}
 </script>
 <style>.mc-prelocked body > :not(#securityGate){visibility:hidden!important}.mc-prelocked #securityGate{display:block!important}</style>
-<meta name="description" content="Gestión local de clientes, créditos, cobros y caja."><link rel="stylesheet" href="./styles.css?v=349"><link rel="manifest" href="./manifest.json"><link rel="apple-touch-icon" href="./icon-192.png"><title>Mi Cartera · iPhone 3.4.9</title>
+<meta name="description" content="Gestión local de clientes, créditos, cobros y caja."><link rel="stylesheet" href="./styles.css?v=353"><link rel="manifest" href="./manifest.json"><link rel="apple-touch-icon" href="./icon-192.png"><title>Mi Cartera · iPhone 3.5.3</title>
+<link rel="stylesheet" href="./experience.css?v=353">
+<link rel="stylesheet" href="./dark.css?v=353">
 </head>
 <body>
 <div id="securityGate" class="security-gate" hidden></div>
@@ -16,9 +18,11 @@ try { if (localStorage.getItem('micartera.security.pin.v1')) document.documentEl
 </main>
 <button id="quickFab" class="fab" data-action="quick-menu" aria-label="Acciones rápidas" hidden>＋</button><nav class="tabbar" aria-label="Navegación"><button class="tab active" data-tab="dashboard"><span>⌂</span><small>Inicio</small></button><button class="tab" data-tab="clients"><span>♙</span><small>Clientes</small></button><button class="tab" data-tab="loans"><span>▤</span><small>Créditos</small></button><button class="tab" data-tab="collections"><span>⇄</span><small>Cobros</small></button><button class="tab" data-tab="cash"><span>▣</span><small>Caja</small></button><button class="tab" data-tab="charts"><span>▥</span><small>Gráficos</small></button><button class="tab" data-tab="settings"><span>⚙</span><small>Ajustes</small></button></nav>
 <div id="modalRoot"></div><div id="toast" class="toast" role="status"></div>
-<script defer src="./app.js?v=349"></script><script defer src="./parity.js?v=349"></script><script defer src="./documents.js?v=349"></script><script defer src="./improvements.js?v=349"></script><script defer src="./integrity.js?v=349"></script><script defer src="./quality.js?v=349"></script><script defer src="./maps.js?v=349"></script><script defer src="./routes.js?v=349"></script>
-<script defer src="./google-client.js?v=349"></script>
-<script defer src="./drive.js?v=349"></script>
-<script defer src="./security.js?v=349"></script>
-<script defer src="./workflow.js?v=349"></script>
+<script defer src="./app.js?v=353"></script><script defer src="./parity.js?v=353"></script><script defer src="./documents.js?v=353"></script><script defer src="./improvements.js?v=353"></script><script defer src="./integrity.js?v=353"></script><script defer src="./quality.js?v=353"></script><script defer src="./maps.js?v=353"></script><script defer src="./routes.js?v=353"></script>
+<script defer src="./google-client.js?v=353"></script>
+<script defer src="./drive.js?v=353"></script>
+<script defer src="./security.js?v=353"></script>
+<script defer src="./workflow.js?v=353"></script>
+<script defer src="./experience.js?v=353"></script>
+<script defer src="./clarity.js?v=353"></script>
 </body></html>

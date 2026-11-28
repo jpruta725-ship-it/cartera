@@ -1,308 +1,563 @@
 'use strict';
-/* Mi Cartera iPhone 3.4.8 — Copias de seguridad en Google Drive.
- * La PWA nunca guarda contraseñas, refresh tokens ni access tokens permanentes.
- * Subida directa solo con OAuth explícito y Google Drive API habilitada.
- * Fallback fiable: descargar JSON y subirlo manualmente a Google Drive.
- * Compartir mediante la hoja nativa es opcional y puede ser denegado por el navegador.
+/* Mi Cartera iPhone 3.7.0 — Respaldos en 1 toque (Google Drive, iCloud, AirDrop, WhatsApp)
+ * Diseñado para usuarios normales: SIN configurar Google Cloud ni IDs técnicos.
+ * - Botón principal 1-toque: prepara el respaldo completo y abre el menú Compartir del iPhone
+ *   (para tocar Google Drive, Guardar en Archivos/iCloud, AirDrop o WhatsApp). En PC descarga directo.
+ * - Asistente "Pasar a otro celular" súper claro en 2 pasos.
+ * - Seguimiento del último respaldo con recordatorio si pasaron más de 3 días.
+ * - Conexión automática avanzada (Google Cloud OAuth) disponible opcionalmente en menú desplegable.
  */
 (function () {
-  const CONFIG_KEY='micartera.drive.config.v1';
-  const SCOPE='https://www.googleapis.com/auth/drive.file';
-  const FOLDER_NAME='Mi Cartera - Respaldos';
-  const MAX_FILE=125*1024*1024;
-  const CLIENT_RE=/^[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/;
+  const CONFIG_KEY = 'micartera.drive.config.v1';
+  const LAST_BACKUP_KEY = 'micartera.backup.lastAt.v1';
+  const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+  const FOLDER_NAME = 'Mi Cartera - Respaldos';
+  const MAX_FILE = 125 * 1024 * 1024;
+  const CLIENT_RE = /^[0-9]+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/;
   const PUBLISHED_CLIENT_ID = String(window.MI_CARTERA_GOOGLE_CLIENT_ID || '').trim();
-  const sharedClientConfigured=CLIENT_RE.test(PUBLISHED_CLIENT_ID);
-  let config={clientId:sharedClientConfigured?PUBLISHED_CLIENT_ID:'',mode:'download',lastUpload:null};
+  const sharedClientConfigured = CLIENT_RE.test(PUBLISHED_CLIENT_ID);
+
+  let config = {
+    clientId: sharedClientConfigured ? PUBLISHED_CLIENT_ID : '',
+    mode: 'download',
+    hasConsented: false,
+    lastUpload: null,
+  };
+
   try {
-    const saved=JSON.parse(localStorage.getItem(CONFIG_KEY)||'{}');
-    if(CLIENT_RE.test(String(saved.clientId||'')))config.clientId=saved.clientId;
-    if(saved.mode==='drive'&&config.clientId)config.mode='drive';
-    if(saved.lastUpload&&typeof saved.lastUpload.name==='string'&&typeof saved.lastUpload.at==='string')config.lastUpload=saved.lastUpload;
-  } catch(_) { /* sin configuración previa */ }
-  // La configuración común publicada tiene prioridad; basta hacerlo una vez para todos los iPhone.
-  if(sharedClientConfigured)config.clientId=PUBLISHED_CLIENT_ID;
-  if(config.mode==='drive' && !config.clientId)config.mode='download';
-  let accessToken='',expiryAt=0,folderId='',busy=false,sharePrepared=null,gisPromise=null;
-  let sharePreparedName='';
-  let preparedForManual=null;
-  const connected=()=>Boolean(accessToken && Date.now()<expiryAt-60_000);
-  function persist(){
-    try {localStorage.setItem(CONFIG_KEY,JSON.stringify(config));return true}
-    catch(_){notify('No se pudo guardar la configuración de Drive.');return false}
+    const saved = JSON.parse(localStorage.getItem(CONFIG_KEY) || '{}');
+    if (CLIENT_RE.test(String(saved.clientId || ''))) config.clientId = saved.clientId;
+    if (saved.mode === 'drive' && config.clientId) config.mode = 'drive';
+    if (saved.hasConsented) config.hasConsented = true;
+    if (saved.lastUpload && typeof saved.lastUpload.name === 'string' && typeof saved.lastUpload.at === 'string') {
+      config.lastUpload = saved.lastUpload;
+    }
+  } catch (_) {}
+
+  if (sharedClientConfigured) config.clientId = PUBLISHED_CLIENT_ID;
+  if (config.mode === 'drive' && !config.clientId) config.mode = 'download';
+
+  let accessToken = '';
+  let expiryAt = 0;
+  let folderId = '';
+  let busy = false;
+  let preparedForManual = null;
+  let gisPromise = null;
+
+  const connected = () => Boolean(accessToken && Date.now() < expiryAt - 60_000);
+
+  function persist() {
+    try { localStorage.setItem(CONFIG_KEY, JSON.stringify(config)); return true; }
+    catch (_) { return false; }
   }
-  function readinessText(){
-    if(!config.clientId)return 'Sin configurar. Puedes compartir manualmente usando la app Google Drive.';
-    if(connected())return 'Conectado para esta sesión. Cada respaldo nuevo puede subirse directamente.';
-    if(config.mode==='drive')return 'Integración configurada. Autoriza Google otra vez para subir respaldos.';
-    return 'Integración configurada, pendiente de autorización.';
+
+  function recordBackupDone(method, filename, size) {
+    try {
+      const info = { at: new Date().toISOString(), method, name: filename || '', size: Number(size) || 0 };
+      localStorage.setItem(LAST_BACKUP_KEY, JSON.stringify(info));
+    } catch (_) {}
+    refreshSettings();
   }
-  function lastText(){
-    const recent=config.lastUpload;
-    if(!recent)return 'Todavía no hay subidas directas confirmadas por Google Drive.';
-    const date=new Date(recent.at);
-    const at=Number.isNaN(+date)?recent.at:date.toLocaleString('es',{dateStyle:'short',timeStyle:'short'});
-    return 'Última subida confirmada: '+esc(at)+' · '+esc(recent.name);
+
+  function getLastBackupInfo() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LAST_BACKUP_KEY) || 'null');
+      if (raw && raw.at) return raw;
+    } catch (_) {}
+    if (config.lastUpload?.at) {
+      return { at: config.lastUpload.at, method: 'Google Drive', name: config.lastUpload.name, size: config.lastUpload.size || 0 };
+    }
+    return null;
   }
-  function settingsCard(){
-    const oauthOn=!!config.clientId;
-    const auth=connected();
-    const stateText=auth
-      ? 'Google Drive está conectado. Puedes guardar una copia ahora.'
-      : oauthOn
-        ? 'La conexión ya está preparada. Solo necesitas autorizar tu cuenta de Google.'
-        : 'Falta la activación inicial de Google. Es un paso único para la aplicación.';
+
+  function daysSinceLastBackup() {
+    const info = getLastBackupInfo();
+    if (!info?.at) return Infinity;
+    const ms = Date.now() - new Date(info.at).getTime();
+    return Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 86400000)) : Infinity;
+  }
+
+  function formatBytes(n) {
+    const num = Number(n) || 0;
+    if (num >= 1024 * 1024) return (num / (1024 * 1024)).toFixed(2) + ' MB';
+    return Math.max(1, Math.round(num / 1024)) + ' KB';
+  }
+
+  function lastBackupSummary() {
+    const info = getLastBackupInfo();
+    if (!info) return { pill: 'Sin respaldo', tone: 'amber', text: 'Aún no has guardado una copia fuera de este teléfono.' };
+    const days = daysSinceLastBackup();
+    const dt = new Date(info.at);
+    const label = Number.isNaN(+dt) ? info.at : dt.toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' });
+    const method = info.method ? ` (${info.method})` : '';
+    if (days <= 3) {
+      return { pill: 'Al día', tone: 'green', text: `Último respaldo: ${label}${method}` };
+    }
+    return { pill: `Hace ${days} días`, tone: 'amber', text: `Último respaldo: ${label}${method}. Conviene guardar una copia nueva.` };
+  }
+
+  function settingsCard() {
+    const status = lastBackupSummary();
+    const oauthOn = !!config.clientId;
+    const auth = connected();
     return `<div class="card drive-settings-card">
-      <div class="cardtitle">☁ Respaldos en Google Drive</div>
-      <p class="sub">Guarda <b>todas tus rutas y sus documentos</b> en una carpeta de Google Drive. La copia solo se considera terminada cuando Drive confirma la subida.</p>
-      <div class="drive-state"><span class="pill ${auth?'green':'amber'}">${auth?'Conectado':oauthOn?'Pendiente de conectar':'Sin activar'}</span><span class="sub">${stateText}</span></div>
-      <div class="drive-actions">
-        ${oauthOn ? btn(auth?'↻ Reconectar Google':'Conectar mi Google Drive','drive-authorize','secondary') : btn('1. Activar Google Drive (una sola vez)','drive-setup','secondary')}
-        ${btn('☁ Guardar respaldo en Google Drive','drive-upload','primary')}
+      <div class="cardtitle">☁ Copias en Google Drive, iCloud o Archivos</div>
+      <p class="sub">Guarda <b>todas tus rutas, clientes, créditos y documentos</b> con un toque, sin configuraciones técnicas.</p>
+      <div class="drive-state">
+        <span class="pill ${status.tone}">${esc(status.pill)}</span>
+        <span class="sub">${esc(status.text)}</span>
       </div>
       <div class="drive-actions">
-        ${btn('⬇ Descargar respaldo en el teléfono','drive-download','ghost')}
+        ${btn('☁ Guardar en Google Drive / iCloud', 'drive-quick-save', 'primary')}
       </div>
-      <p class="sub">${lastText()}</p>
-      <details class="drive-advanced"><summary>Ayuda y configuración avanzada</summary>
-        <p class="sub">${oauthOn ? 'Si se vence la sesión de Google, pulsa «Conectar mi Google Drive» de nuevo.' : 'Primero hay que registrar Mi Cartera en Google Cloud. Después todos los iPhone podrán conectarse con un botón.'}</p>
-        <div class="drive-actions">${btn('Ver instrucciones de activación','drive-setup','secondary')}${btn('Introducir ID en este dispositivo','drive-config','ghost')}${btn('Abrir Google Drive','drive-open-site','ghost')}</div>
-        <p class="sub">Si Google no funciona, descarga el respaldo y súbelo manualmente a Drive desde la aplicación Google Drive.</p>
+      <div class="drive-actions">
+        ${btn('📥 Restaurar copia aquí', 'import-backup', 'secondary')}
+        ${btn('📱 Pasar a otro celular', 'drive-transfer-guide', 'secondary')}
+      </div>
+      <div class="drive-actions">
+        ${btn('⬇ Descargar archivo JSON', 'drive-download', 'ghost')}
+      </div>
+      <details class="drive-advanced">
+        <summary>Conexión automática avanzada con Google Drive (opcional)</summary>
+        <p class="sub">Solo si deseas subir y listar respaldos directo vía API de Google Cloud sin usar el menú Compartir del iPhone.</p>
+        <div class="drive-actions">
+          ${oauthOn ? btn(auth ? '☁ Subir directo (OAuth)' : 'Conectar Google (OAuth)', 'drive-upload', 'secondary') : btn('Configurar ID OAuth', 'drive-setup', 'secondary')}
+          ${oauthOn ? btn('📥 Restaurar directo (OAuth)', 'drive-restore-list', 'ghost') : ''}
+          ${btn('Abrir Google Drive', 'drive-open-site', 'ghost')}
+        </div>
+        ${oauthOn ? `<div class="drive-actions">${btn('Cambiar ID OAuth', 'drive-config', 'ghost')}</div>` : ''}
       </details>
-      <div class="sub">Solo se intenta la subida al pulsar el botón y mientras haya internet y autorización. La aplicación web no puede hacer copias en segundo plano cuando está cerrada.</div>
     </div>`;
   }
-  const renderSettingsBefore=renderSettings;
-  renderSettings=function(){
-    renderSettingsBefore();
-    const target=document.querySelector('#settings');
-    if(target){const card=document.createElement('div');card.innerHTML=settingsCard();target.insertBefore(card.firstElementChild,target.firstChild)}
-    if(config.clientId && navigator.onLine) loadGis().catch(()=>{});
-  };
-  function refreshSettings(){if(typeof currentTab!=='undefined'&&currentTab==='settings')renderSettings()}
 
-  function setupWizard(){
-    openModal('Activar Google Drive una sola vez',`
-      <p>Para que todos tus iPhone tengan el botón <b>«Conectar Google»</b>, es necesario registrar Mi Cartera una sola vez con Google. Solo tienes que copiar un identificador <b>público</b>.</p>
-      <ol class="sub">
-        <li>En Windows, abre <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Google Cloud</a> y crea o selecciona un proyecto.</li>
-        <li>Activa la <b>API de Google Drive</b> y configura la pantalla de consentimiento OAuth para tu cuenta.</li>
-        <li>En <b>Google Auth Platform → Clients</b>, crea una credencial tipo <b>Aplicación web</b>.</li>
-        <li>En <b>Orígenes autorizados de JavaScript</b> escribe exactamente: <code>https://jpruta725-ship-it.github.io</code></li>
-        <li>Copia el <b>ID de cliente</b> que termina en <code>.apps.googleusercontent.com</code>. Puedes pegarlo aquí para este iPhone o en el archivo <code>google-client.js</code> de GitHub para todos los teléfonos.</li>
-      </ol>
-      <div class="note">Nunca escribas contraseñas, claves privadas ni secretos de cliente aquí. Solo el identificador público OAuth.</div>
+  const renderSettingsBefore = renderSettings;
+  renderSettings = function () {
+    renderSettingsBefore();
+    const target = document.querySelector('#settings');
+    if (target) {
+      const card = document.createElement('div');
+      card.innerHTML = settingsCard();
+      target.insertBefore(card.firstElementChild, target.firstChild);
+    }
+    if (config.clientId && navigator.onLine) loadGis().catch(() => {});
+  };
+
+  function refreshSettings() {
+    if (typeof currentTab !== 'undefined' && currentTab === 'settings') renderSettings();
+  }
+
+  /* ------------------------------------------------------------------------
+     Flujo principal 1-toque para usuarios normales (sin Google Cloud)
+     ------------------------------------------------------------------------ */
+  async function buildPrepared() {
+    if (typeof window.MiCarteraBuildCompleteBackup !== 'function') {
+      throw new Error('No está disponible la copia completa de rutas');
+    }
+    return window.MiCarteraBuildCompleteBackup();
+  }
+
+  function safeLocalDownload(p, methodLabel = 'Descarga local') {
+    downloadBlob(p.blob, p.filename);
+    recordBackupDone(methodLabel, p.filename, p.blob?.size || 0);
+    notify(`Respaldo guardado: ${p.routeCount} ruta(s), ${p.totalClients ?? 0} clientes.`);
+  }
+
+  async function quickOneTapSave() {
+    if (busy) {
+      notify('Ya se está preparando tu respaldo…');
+      return;
+    }
+    // Si el usuario ya tiene OAuth conectado en esta sesión, sube directo en 1 toque.
+    if (config.clientId && connected()) {
+      executeUploadFlow();
+      return;
+    }
+    busy = true;
+    notify('Preparando respaldo completo…');
+    try {
+      const prepared = await buildPrepared();
+      preparedForManual = prepared;
+
+      // Intentar hoja nativa Compartir de iPhone (permite elegir Google Drive, iCloud, Archivos, AirDrop o WhatsApp en 1 toque)
+      let fileObj = null;
+      let canNativeShare = false;
+      try {
+        fileObj = new File([prepared.blob], prepared.filename, { type: 'application/json' });
+        canNativeShare = typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ files: [fileObj] }));
+      } catch (_) {
+        canNativeShare = false;
+      }
+
+      if (canNativeShare && fileObj) {
+        try {
+          await navigator.share({
+            files: [fileObj],
+            title: 'Respaldo Mi Cartera',
+            text: `Respaldo completo (${prepared.routeCount} ruta(s), ${prepared.totalClients ?? 0} clientes)`,
+          });
+          recordBackupDone('Compartido (Drive / iCloud)', prepared.filename, prepared.blob.size);
+          notify('Listo: elige Google Drive o Archivos para guardar tu copia.');
+          return;
+        } catch (err) {
+          if (err?.name === 'AbortError') {
+            notify('Envío cancelado. Puedes descargarlo en JSON cuando quieras.');
+            return;
+          }
+          // Si Safari impidió share tras el await, abrir modal con botón directo (clic fresco del usuario)
+          openFreshShareModal(prepared, fileObj);
+          return;
+        }
+      }
+
+      // En computadora (PC/Mac sin Web Share de archivos): descarga directa + guía breve
+      safeLocalDownload(prepared, 'Descarga JSON');
+      openModal(
+        '✅ Respaldo descargado',
+        `<div class="note"><b>${esc(prepared.filename)}</b><br>${prepared.routeCount} ruta(s) · ${prepared.totalClients ?? 0} cliente(s) · ${prepared.documentCount} documento(s) · ${formatBytes(prepared.blob.size)}</div>
+         <p class="sub">Para guardarlo en Google Drive desde computadora, abre Drive y arrastra este archivo a tu carpeta.</p>
+         <div class="drive-actions">
+           ${btn('↗ Abrir Google Drive', 'drive-open-site', 'primary')}
+           ${btn('⬇ Descargar otra vez', 'drive-download-prepared', 'secondary')}
+         </div>`,
+        'Listo',
+        () => closeModal()
+      );
+    } catch (err) {
+      alert('No se pudo generar el respaldo: ' + String(err?.message || err));
+    } finally {
+      busy = false;
+    }
+  }
+
+  function openFreshShareModal(prepared, fileObj) {
+    openModal(
+      'Guardar en Google Drive o iCloud',
+      `<div class="note"><b>Copia lista:</b> ${esc(prepared.filename)}<br>${prepared.routeCount} ruta(s) · ${prepared.totalClients ?? 0} cliente(s) · ${formatBytes(prepared.blob.size)}</div>
+       <p class="sub">Pulsa <b>«Elegir Google Drive / iCloud»</b> y selecciona <b>Google Drive</b> o <b>Guardar en Archivos</b> en el menú del iPhone.</p>
+       <div class="drive-actions">${btn('⬇ Descargar en el teléfono', 'drive-download-prepared', 'ghost')}</div>`,
+      'Elegir Google Drive / iCloud',
+      () => {
+        let p;
+        try {
+          p = navigator.share({ files: [fileObj], title: 'Respaldo Mi Cartera' });
+        } catch (_) {
+          safeLocalDownload(prepared, 'Descarga JSON');
+          closeModal();
+          return;
+        }
+        return Promise.resolve(p)
+          .then(() => {
+            recordBackupDone('Compartido (Drive / iCloud)', prepared.filename, prepared.blob.size);
+            closeModal();
+            notify('Respaldo enviado correctamente.');
+          })
+          .catch((err) => {
+            if (err?.name === 'AbortError') {
+              notify('Compartir cancelado.');
+              return;
+            }
+            safeLocalDownload(prepared, 'Descarga JSON');
+            closeModal();
+          });
+      }
+    );
+  }
+
+  function openTransferGuideModal() {
+    openModal(
+      '📱 Pasar mi cartera a otro celular',
+      `<div class="mc-step"><span>1</span><div><b>En el celular antiguo</b><p>Pulsa «Enviar copia ahora» y mándate el archivo por <b>AirDrop</b>, <b>WhatsApp</b>, <b>Google Drive</b> o <b>iCloud</b>.</p></div></div>
+       <div class="mc-step"><span>2</span><div><b>En el celular nuevo</b><p>Abre Mi Cartera, entra a <b>Ajustes</b>, pulsa <b>«Restaurar copia aquí»</b> y selecciona ese archivo JSON.</p></div></div>
+       <div class="note">El archivo incluye todas tus rutas, clientes, créditos, abonos, Caja y documentos adjuntos. Al terminar verás una pantalla verde confirmando todo lo restaurado.</div>
+       <div class="drive-actions">
+         ${btn('📤 Enviar copia ahora', 'drive-quick-save', 'primary')}
+         ${btn('📥 Restaurar copia aquí', 'import-backup', 'secondary')}
+       </div>`,
+      'Cerrar',
+      null
+    );
+  }
+
+  /* ------------------------------------------------------------------------
+     Opción avanzada opcional: Google Cloud OAuth directo
+     ------------------------------------------------------------------------ */
+  function setupWizard() {
+    const currentOrigin = (location.origin && location.origin !== 'null')
+      ? location.origin
+      : 'https://juanpabloalvarez416-wq.github.io';
+    openModal('Conexión OAuth avanzada (opcional)', `
+      <p class="sub">No necesitas esto para usar Google Drive: el botón principal funciona sin configuración usando el menú Compartir del iPhone. Usa esto solo si tienes un ID OAuth de Google Cloud.</p>
       <div class="field"><label for="gclientId">ID de cliente OAuth web</label><input id="gclientId" name="clientId" autocomplete="off" autocapitalize="off" spellcheck="false" required value="${esc(config.clientId)}" placeholder="123456789-...apps.googleusercontent.com"></div>
-      <p class="sub">Después de guardar, pulsa «Conectar mi Google Drive» y acepta el permiso en Google.</p>`,
-      'Guardar identificador',async(f)=>{
-        const id=String(f.get('clientId')||'').trim();
-        if(!CLIENT_RE.test(id)){notify('El ID debe terminar en .apps.googleusercontent.com');return}
-        if(id!==config.clientId){accessToken='';expiryAt=0;folderId='';}
-        config.clientId=id;config.mode='download';persist();closeModal();refreshSettings();
-        loadGis().then(()=>notify('Preparado. Pulsa «Conectar mi Google Drive».')).catch(()=>notify('Comprueba tu conexión y pulsa «Conectar mi Google Drive».'));
+      <p class="sub">Origen JavaScript autorizado requerido: <code>${esc(currentOrigin)}</code></p>`,
+      'Guardar ID', async (f) => {
+        const id = String(f.get('clientId') || '').trim();
+        if (!CLIENT_RE.test(id)) { notify('El ID debe terminar en .apps.googleusercontent.com'); return; }
+        if (id !== config.clientId) { accessToken = ''; expiryAt = 0; folderId = ''; config.hasConsented = false; }
+        config.clientId = id;
+        config.mode = 'drive';
+        persist();
+        closeModal();
+        refreshSettings();
+        loadGis().then(() => notify('ID OAuth guardado.')).catch(() => notify('ID guardado. Verifica conexión para conectar.'));
       });
   }
-  function configModal(){setupWizard()}
-  function loadGis(){
-    if(window.google?.accounts?.oauth2?.initTokenClient)return Promise.resolve();
-    if(gisPromise)return gisPromise;
-    gisPromise=new Promise((resolve,reject)=>{
-      const script=document.createElement('script');
-      script.src='https://accounts.google.com/gsi/client';
-      script.async=true;
-      script.onload=()=>window.google?.accounts?.oauth2?.initTokenClient?resolve():reject(new Error('La biblioteca Google no se inicializó'));
-      script.onerror=()=>reject(new Error('No hay acceso a Google Identity Services'));
+
+  function loadGis() {
+    if (window.google?.accounts?.oauth2?.initTokenClient) return Promise.resolve();
+    if (gisPromise) return gisPromise;
+    gisPromise = new Promise((resolve, reject) => {
+      const existing = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+      if (existing) existing.remove();
+      const script = document.createElement('script');
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      script.onload = () => window.google?.accounts?.oauth2?.initTokenClient ? resolve() : reject(new Error('Google no se inicializó'));
+      script.onerror = () => reject(new Error('No se pudo conectar con Google'));
       document.head.appendChild(script);
-    }).catch(err=>{gisPromise=null;throw err});
+    }).catch((err) => { gisPromise = null; throw err; });
     return gisPromise;
   }
-  // Debe invocarse en el clic del usuario: Safari puede bloquear OAuth si se abre más tarde.
-  function authorize(){
-    if(!config.clientId){setupWizard();return}
-    if(!window.google?.accounts?.oauth2?.initTokenClient){
-      notify('Preparando Google… vuelve a pulsar Conectar cuando termine.');
-      loadGis().then(()=>notify('Listo. Pulsa Conectar de nuevo para autorizar.')).catch(()=>notify('No se pudo cargar Google. Comprueba internet.'));
+
+  if (config.clientId && typeof navigator !== 'undefined' && navigator.onLine) {
+    setTimeout(() => { loadGis().catch(() => {}); }, 800);
+  }
+
+  function authorize(options = {}) {
+    const { onSuccess = null, forceConsent = false } = options;
+    if (!config.clientId) { setupWizard(); return; }
+    if (!navigator.onLine) { notify('Sin conexión a internet.'); return; }
+    if (!window.google?.accounts?.oauth2?.initTokenClient) {
+      notify('Cargando Google… espera un segundo y vuelve a pulsar.');
+      loadGis().then(() => notify('Listo. Vuelve a pulsar para conectar.')).catch(() => notify('No se pudo cargar Google.'));
       return;
     }
     try {
-      const client=window.google.accounts.oauth2.initTokenClient({
-        client_id:config.clientId,
-        scope:SCOPE,
-        callback:(response)=>{
-          if(response?.error||!response?.access_token){notify('Google no autorizó el acceso a Drive.');return}
-          const granted=String(response.scope||SCOPE).split(/\s+/).includes(SCOPE);
-          if(!granted){notify('No se concedió permiso para guardar archivos en Drive.');return}
-          accessToken=response.access_token;
-          expiryAt=Date.now()+Math.max(60,Number(response.expires_in)||3600)*1000;
-          folderId='';config.mode='drive';persist();
-          refreshSettings();notify('Google Drive conectado. Los siguientes respaldos se subirán directamente.');
+      const client = window.google.accounts.oauth2.initTokenClient({
+        client_id: config.clientId,
+        scope: SCOPE,
+        callback: (response) => {
+          if (response?.error || !response?.access_token) { notify('Google no autorizó el acceso.'); return; }
+          if (!String(response.scope || SCOPE).split(/\s+/).includes(SCOPE)) { notify('Falta conceder permiso de Google Drive.'); return; }
+          accessToken = response.access_token;
+          expiryAt = Date.now() + Math.max(60, Number(response.expires_in) || 3600) * 1000;
+          folderId = '';
+          config.mode = 'drive';
+          config.hasConsented = true;
+          persist();
+          refreshSettings();
+          if (typeof onSuccess === 'function') Promise.resolve(onSuccess()).catch((e) => alert(String(e?.message || e)));
+          else notify('Google Drive conectado.');
         },
-        error_callback:(err)=>notify('No se pudo abrir Google: '+String(err?.type||'autoriza desde Safari'))
+        error_callback: (err) => {
+          const kind = String(err?.type || '');
+          if (kind === 'popup_failed_to_open') alert('Safari bloqueó la ventana de Google. Puedes usar el botón principal «Guardar en Google Drive / iCloud» que no usa ventanas emergentes.');
+          else if (kind !== 'popup_closed') notify('No se pudo abrir Google: ' + kind);
+        },
       });
-      client.requestAccessToken({prompt:'consent'});
-    }catch(err){notify('No se pudo iniciar la autorización: '+String(err.message||err))}
+      client.requestAccessToken({ prompt: (forceConsent || !config.hasConsented) ? 'consent' : '' });
+    } catch (err) { notify('Error al iniciar autorización: ' + String(err.message || err)); }
   }
-  async function googleRequest(url,options={}){
-    const res=await fetch(url,{...options,headers:{'Authorization':'Bearer '+accessToken,...options.headers}});
-    if(!res.ok){
-      let message='HTTP '+res.status;
-      try {const error=await res.json();message=String(error?.error?.message||message).slice(0,250)}catch(_){ }
-      if(res.status===401){accessToken='';expiryAt=0;}
-      throw Error('Google Drive respondió: '+message);
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async function googleRequest(url, options = {}, retries = 2) {
+    let lastErr;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const res = await fetch(url, { ...options, headers: { Authorization: 'Bearer ' + accessToken, ...options.headers } });
+        if (res.ok) return res;
+        let message = 'HTTP ' + res.status;
+        try { const e = await res.json(); message = String(e?.error?.message || message).slice(0, 250); } catch (_) {}
+        if (res.status === 401) { accessToken = ''; expiryAt = 0; const e = new Error('Sesión caducada.'); e.status = 401; throw e; }
+        if ((res.status === 429 || res.status >= 500) && attempt < retries) { await sleep(600 * (attempt + 1)); continue; }
+        const err = new Error('Google Drive respondió: ' + message); err.status = res.status; throw err;
+      } catch (err) {
+        lastErr = err;
+        if (err?.status && err.status < 500 && err.status !== 429) throw err;
+        if (attempt < retries) { await sleep(600 * (attempt + 1)); continue; }
+      }
     }
-    return res;
+    throw lastErr || new Error('No hubo respuesta de Google Drive');
   }
-  async function ensureFolder(){
-    if(folderId)return folderId;
-    const query=`name = '${FOLDER_NAME.replaceAll("'","\\'")}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
-    const lookup=await googleRequest('https://www.googleapis.com/drive/v3/files?'+new URLSearchParams({q:query,fields:'files(id,name),nextPageToken',pageSize:'50'}));
-    const listing=await lookup.json();
-    let id=Array.isArray(listing.files)?listing.files.find(x=>x.name===FOLDER_NAME)?.id:null;
-    if(!id){
-      const made=await googleRequest('https://www.googleapis.com/drive/v3/files?fields=id,name',{
-        method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({name:FOLDER_NAME,mimeType:'application/vnd.google-apps.folder'})
+
+  async function ensureFolder(forceRefresh = false) {
+    if (folderId && !forceRefresh) return folderId;
+    folderId = '';
+    const query = `name = '${FOLDER_NAME.replaceAll("'", "\\'")}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+    const lookup = await googleRequest('https://www.googleapis.com/drive/v3/files?' + new URLSearchParams({ q: query, fields: 'files(id,name)', pageSize: '50' }));
+    const listing = await lookup.json();
+    let id = Array.isArray(listing.files) ? listing.files.find((x) => x.name === FOLDER_NAME)?.id : null;
+    if (!id) {
+      const made = await googleRequest('https://www.googleapis.com/drive/v3/files?fields=id,name', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' }),
       });
-      id=(await made.json()).id;
+      id = (await made.json()).id;
     }
-    if(!id)throw Error('Google Drive no devolvió el identificador de la carpeta');
-    folderId=id;return id;
+    if (!id) throw new Error('Google Drive no devolvió la carpeta');
+    folderId = id;
+    return id;
   }
-  async function uploadMultipart(blob,name,parent){
-    const boundary='micartera_'+Math.random().toString(36).slice(2);
-    const body=new Blob([
+
+  async function uploadMultipart(blob, name, parent) {
+    const boundary = 'micartera_' + Math.random().toString(36).slice(2);
+    const body = new Blob([
       `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n`,
-      JSON.stringify({name,mimeType:'application/json',parents:[parent]}),
+      JSON.stringify({ name, mimeType: 'application/json', parents: [parent] }),
       `\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n`,
-      blob,`\r\n--${boundary}--\r\n`
-    ],{type:'multipart/related; boundary='+boundary});
-    const result=await googleRequest('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink',{
-      method:'POST',headers:{'Content-Type':'multipart/related; boundary='+boundary},body
+      blob, `\r\n--${boundary}--\r\n`,
+    ], { type: 'multipart/related; boundary=' + boundary });
+    const result = await googleRequest('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,webViewLink', {
+      method: 'POST', headers: { 'Content-Type': 'multipart/related; boundary=' + boundary }, body,
     });
     return result.json();
   }
-  async function uploadResumable(blob,name,parent){
-    const start=await googleRequest('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,webViewLink',{
-      method:'POST',headers:{'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':'application/json','X-Upload-Content-Length':String(blob.size)},
-      body:JSON.stringify({name,mimeType:'application/json',parents:[parent]})
+
+  async function uploadResumable(blob, name, parent) {
+    const start = await googleRequest('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,webViewLink', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'application/json', 'X-Upload-Content-Length': String(blob.size) },
+      body: JSON.stringify({ name, mimeType: 'application/json', parents: [parent] }),
     });
-    const location=start.headers.get('Location');
-    if(!location||!/^https:\/\/(?:[a-z0-9-]+\.)*googleapis\.com\//i.test(location))throw Error('Google Drive no autorizó la sesión de subida grande');
-    const uploaded=await googleRequest(location,{method:'PUT',headers:{'Content-Type':'application/json'},body:blob});
-    return uploaded.json();
+    const location = start.headers.get('Location');
+    if (!location || !/^https:\/\/(?:[a-z0-9-]+\.)*googleapis\.com\//i.test(location)) throw new Error('Drive no autorizó la subida grande');
+    return (await googleRequest(location, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: blob })).json();
   }
-  async function uploadToDrive(prepared){
-    if(!connected())throw Error('La autorización de Google ha caducado. En Ajustes pulsa «Conectar Google Drive».');
-    if(!navigator.onLine)throw Error('No hay internet: Google Drive no está disponible.');
-    const blob=prepared?.blob;
-    if(!(blob instanceof Blob)||blob.size<2||blob.size>MAX_FILE)throw Error('Archivo de respaldo inválido o demasiado grande');
-    const parent=await ensureFolder();
-    const uploaded=blob.size<=5*1024*1024
-      ? await uploadMultipart(blob,prepared.filename,parent)
-      : await uploadResumable(blob,prepared.filename,parent);
-    if(!uploaded?.id)throw Error('Google Drive no confirmó que haya guardado el archivo.');
-    config.lastUpload={at:new Date().toISOString(),name:prepared.filename,id:String(uploaded.id)};
+
+  async function uploadToDrive(prepared) {
+    if (!connected()) throw new Error('Autorización caducada.');
+    if (!navigator.onLine) throw new Error('No hay internet.');
+    const blob = prepared?.blob;
+    if (!(blob instanceof Blob) || blob.size < 2 || blob.size > MAX_FILE) throw new Error('Archivo inválido');
+    const doUpload = async (parent) => blob.size <= 4 * 1024 * 1024 ? uploadMultipart(blob, prepared.filename, parent) : uploadResumable(blob, prepared.filename, parent);
+    let parent = await ensureFolder(false);
+    let uploaded;
+    try { uploaded = await doUpload(parent); }
+    catch (err) {
+      if (err?.status === 404) { parent = await ensureFolder(true); uploaded = await doUpload(parent); }
+      else throw err;
+    }
+    if (!uploaded?.id) throw new Error('Google Drive no confirmó el guardado.');
+    const remoteSize = Number(uploaded.size || blob.size);
+    config.lastUpload = { at: new Date().toISOString(), name: prepared.filename, id: String(uploaded.id), size: remoteSize };
     persist();
-    notify('Respaldo confirmado en Google Drive: '+prepared.filename);
-    refreshSettings();
+    recordBackupDone('Google Drive', prepared.filename, remoteSize);
+    notify(`Respaldo confirmado en Drive (${formatBytes(remoteSize)})`);
     return uploaded;
   }
-  async function buildPrepared(){
-    if(typeof window.MiCarteraBuildCompleteBackup!=='function')throw Error('No está disponible la copia completa de rutas');
-    return window.MiCarteraBuildCompleteBackup();
+
+  async function listDriveBackups() {
+    const parent = await ensureFolder(false);
+    const query = `'${parent}' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'`;
+    const res = await googleRequest('https://www.googleapis.com/drive/v3/files?' + new URLSearchParams({ q: query, fields: 'files(id,name,size,modifiedTime)', orderBy: 'modifiedTime desc', pageSize: '20' }));
+    const body = await res.json();
+    return Array.isArray(body.files) ? body.files : [];
   }
-  function safeLocalDownload(p){downloadBlob(p.blob,p.filename);notify('Se inició la descarga del respaldo. Comprueba el archivo antes de subirlo a Drive.')}
-  function openDriveSite(){window.open('https://drive.google.com/drive/my-drive','_blank','noopener,noreferrer')}
-  function downloadPrepared(){if(!preparedForManual){notify('Prepara primero el archivo para compartir.');return}safeLocalDownload(preparedForManual)}
-  async function deliverBackup(prepared){
-    if(busy){notify('Ya hay un respaldo en proceso');return}
-    busy=true;
+
+  async function downloadAndRestoreDriveFile(fileId, fileName) {
+    if (busy) return;
+    busy = true;
+    notify('Descargando respaldo desde Google Drive…');
     try {
-      if(config.mode==='drive'){
-        try {await uploadToDrive(prepared)}
-        catch(err){safeLocalDownload(prepared);alert('NO SE GUARDÓ EN GOOGLE DRIVE.\n\n'+String(err.message||err)+'\n\nSe intentó descargar una copia local. Comprueba que el archivo esté en Archivos/Descargas y vuelve a conectar Google.');}
-      } else safeLocalDownload(prepared);
-    }finally{busy=false}
+      const res = await googleRequest(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`);
+      const raw = JSON.parse((await res.text()).replace(/^\uFEFF/, ''));
+      await window.miCarteraRoutes.restoreFromObject(raw, false);
+    } catch (err) {
+      alert(`No se pudo restaurar «${fileName}»:\n\n` + String(err?.message || err));
+    } finally { busy = false; }
   }
-  window.MiCarteraBackupDelivery=deliverBackup;
-  async function directUploadAction(){
-    if(busy){notify('Ya se está creando una copia');return}
-    if(!connected()){notify(config.clientId?'Primero pulsa «Conectar mi Google Drive».':'Primero activa Google Drive una sola vez.');if(!config.clientId)setupWizard();return}
-    busy=true;
+
+  async function openDriveRestoreList() {
+    if (busy) return;
+    if (!config.clientId) { setupWizard(); return; }
+    if (!connected()) { authorize({ onSuccess: openDriveRestoreList }); return; }
+    busy = true;
+    notify('Buscando respaldos en Google Drive…');
     try {
-      const prepared=await buildPrepared();
-      try{await uploadToDrive(prepared)}catch(err){safeLocalDownload(prepared);alert('No se pudo guardar en Google Drive: '+String(err.message||err)+'\n\nSe intentó descargar una copia local.');}
-    }catch(err){alert('No se pudo generar el respaldo: '+String(err.message||err))}
-    finally{busy=false}
-  }
-  async function localDownloadAction(){
-    if(busy)return;
-    busy=true;
-    try {safeLocalDownload(await buildPrepared())}catch(err){alert('No se pudo crear el respaldo: '+String(err.message||err))}
-    finally{busy=false}
-  }
-  function showManualBackupInstructions(reason='') {
-    const prepared=preparedForManual;
-    if(!prepared)return;
-    const why=reason?`<div class="note" role="alert"><b>Compartir no está disponible:</b> ${esc(reason)}. No se ha subido ningún archivo a Google Drive.</div>`:'';
-    openModal('Guardar respaldo en Google Drive',`<div class="note"><b>Archivo preparado:</b> ${esc(prepared.filename)}<br>${prepared.routeCount} ruta(s) y ${prepared.documentCount} documento(s).</div>
-      ${why}
-      <p class="sub"><b>Método compatible con PC y iPhone:</b></p>
-      <ol class="sub"><li>Pulsa <b>«Descargar archivo»</b> aquí abajo.</li><li>Comprueba que el JSON exista en Descargas/Archivos.</li><li>Abre <b>Google Drive</b> y súbelo con <b>Nuevo → Subir archivo</b>. En iPhone puedes hacerlo desde Archivos.</li><li>Comprueba que aparezca en Drive. Hasta entonces, <b>no está respaldado en Google</b>.</li></ol>
-      <div class="drive-actions">${btn('⬇ Descargar archivo','drive-download-prepared','primary')}${btn('↗ Abrir Google Drive','drive-open-site','secondary')}</div>
-      <p class="sub">Si el navegador no descarga desde la aplicación instalada, abre Mi Cartera en <b>Safari</b> y utiliza «Descargar respaldo completo» desde allí. No borres los datos de la aplicación.</p>`,
-      'Cerrar',()=>closeModal());
-  }
-  async function prepareShareAction(){
-    if(busy)return;
-    busy=true;
-    try {
-      const prepared=await buildPrepared();
-      preparedForManual=prepared;
-      sharePrepared=null;
-      sharePreparedName=prepared.filename;
-      let canShare=false;
-      try {
-        sharePrepared=new File([prepared.blob],prepared.filename,{type:'application/json'});
-        const policy=document.permissionsPolicy||document.featurePolicy;
-        const allowed=!(policy && typeof policy.allowsFeature==='function') || policy.allowsFeature('web-share');
-        canShare=allowed && typeof navigator.share==='function' && (!navigator.canShare||navigator.canShare({files:[sharePrepared]}));
-      } catch(_) {canShare=false}
-      if(!canShare){
-        showManualBackupInstructions('Este navegador no permite compartir archivos directamente');
+      const files = await listDriveBackups();
+      if (!files.length) {
+        openModal('Respaldos en Google Drive', `<div class="note">No hay respaldos en <b>${esc(FOLDER_NAME)}</b>.</div>`, 'Cerrar', null);
         return;
       }
-      openModal('Enviar respaldo a Google Drive',`<div class="note">Archivo preparado: <b>${esc(prepared.filename)}</b> (${prepared.routeCount} ruta(s), ${prepared.documentCount} documento(s)).</div>
-        <p class="sub">Puedes intentar abrir el menú Compartir. Si el navegador lo impide, podrás descargar el JSON sin perder la copia.</p>
-        <div class="drive-actions">${btn('⬇ Descargar archivo','drive-download-prepared','secondary')}${btn('↗ Abrir Google Drive','drive-open-site','ghost')}</div>
-        <p class="sub">Compartir un archivo no confirma que Google Drive lo haya guardado. Comprueba la subida en Drive.</p>`,
-        'Intentar compartir',()=>{
-          // La hoja nativa exige interacción directa y permiso del navegador.
-          let sharing;
-          try { sharing=navigator.share({files:[sharePrepared],title:'Respaldo Mi Cartera'}); }
-          catch(err){showManualBackupInstructions(String(err?.message||err||'permiso denegado'));return}
-          return Promise.resolve(sharing).then(()=>{
-            closeModal();notify('El archivo se entregó al menú Compartir. Comprueba su presencia en Google Drive.');
-          }).catch(err=>{
-            if(err?.name==='AbortError'){notify('Compartir cancelado; puedes descargar el archivo en su lugar.');return}
-            showManualBackupInstructions(err?.name==='NotAllowedError'?'Permiso denegado por el navegador':String(err?.message||err||'error de compartir'));
-          });
-        });
-    }catch(err){alert('No se pudo preparar el respaldo: '+String(err.message||err))}
-    finally{busy=false}
+      const listHtml = files.map((f) => {
+        const dt = f.modifiedTime ? new Date(f.modifiedTime).toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' }) : '';
+        return `<div class="route-item" style="margin-bottom:10px"><div class="row"><div class="route-item-info"><b>${esc(f.name)}</b><small>${esc(dt)} · ${esc(formatBytes(f.size))}</small></div><button type="button" class="btn primary small" data-drive-file-id="${esc(f.id)}" data-drive-file-name="${esc(f.name)}">Restaurar</button></div></div>`;
+      }).join('');
+      openModal('Restaurar desde Google Drive', `<div id="mcDriveFileList">${listHtml}</div>`, 'Cerrar', null);
+      $('#mcDriveFileList')?.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-drive-file-id]');
+        if (!b) return;
+        closeModal();
+        downloadAndRestoreDriveFile(b.getAttribute('data-drive-file-id'), b.getAttribute('data-drive-file-name') || 'respaldo.json');
+      });
+    } catch (err) { alert('No se pudieron listar los respaldos:\n\n' + String(err?.message || err)); }
+    finally { busy = false; }
   }
-  const previousAction=handleAction;
-  handleAction=function(action){
-    if(action==='drive-setup'){setupWizard();return}
-    if(action==='drive-config'){configModal();return}
-    if(action==='drive-authorize'){authorize();return}
-    if(action==='drive-upload'){directUploadAction();return}
-    if(action==='drive-download'){localDownloadAction();return}
-    if(action==='drive-download-prepared'){downloadPrepared();return}
-    if(action==='drive-open-site'){openDriveSite();return}
-    if(action==='drive-prepare-share'){prepareShareAction();return}
+
+  async function executeUploadFlow() {
+    if (busy) return;
+    busy = true;
+    notify('Subiendo respaldo a Google Drive…');
+    try {
+      const prepared = await buildPrepared();
+      try { await uploadToDrive(prepared); }
+      catch (err) { safeLocalDownload(prepared, 'Descarga de emergencia'); alert('No se pudo subir directo a Drive (' + String(err.message || err) + '). Se guardó una copia local en tu dispositivo.'); }
+    } catch (err) { alert('No se pudo generar el respaldo: ' + String(err.message || err)); }
+    finally { busy = false; }
+  }
+
+  async function deliverBackup(prepared) {
+    if (config.mode === 'drive' && connected()) {
+      try { await uploadToDrive(prepared); return; } catch (_) {}
+    }
+    safeLocalDownload(prepared, 'Descarga JSON');
+  }
+  window.MiCarteraBackupDelivery = deliverBackup;
+
+  function directUploadAction() {
+    if (!config.clientId) { quickOneTapSave(); return; }
+    if (!connected()) { authorize({ onSuccess: executeUploadFlow }); return; }
+    executeUploadFlow();
+  }
+
+  async function localDownloadAction() {
+    if (busy) return;
+    busy = true;
+    try { safeLocalDownload(await buildPrepared(), 'Descarga JSON'); }
+    catch (err) { alert('No se pudo crear el respaldo: ' + String(err.message || err)); }
+    finally { busy = false; }
+  }
+
+  function downloadPrepared() {
+    if (!preparedForManual) { localDownloadAction(); return; }
+    safeLocalDownload(preparedForManual, 'Descarga JSON');
+  }
+
+  function openDriveSite() { window.open('https://drive.google.com/drive/my-drive', '_blank', 'noopener,noreferrer'); }
+
+  const previousAction = handleAction;
+  handleAction = function (action) {
+    if (action === 'drive-quick-save' || action === 'drive-prepare-share') { quickOneTapSave(); return; }
+    if (action === 'drive-transfer-guide') { openTransferGuideModal(); return; }
+    if (action === 'drive-setup' || action === 'drive-config') { setupWizard(); return; }
+    if (action === 'drive-authorize') { authorize({ forceConsent: false }); return; }
+    if (action === 'drive-upload') { directUploadAction(); return; }
+    if (action === 'drive-restore-list') { openDriveRestoreList(); return; }
+    if (action === 'drive-download') { localDownloadAction(); return; }
+    if (action === 'drive-download-prepared') { downloadPrepared(); return; }
+    if (action === 'drive-open-site') { openDriveSite(); return; }
     return previousAction(action);
   };
-  window.MiCarteraDriveTest={getStatus:()=>({mode:config.mode,connected:connected(),lastUpload:config.lastUpload}),
-    settingsCard,uploadMultipart,uploadResumable,deliverBackup,prepareShareAction,buildPrepared};
+
+  window.MiCarteraDriveTest = {
+    getStatus: () => ({ mode: config.mode, connected: connected(), lastUpload: config.lastUpload, lastBackup: getLastBackupInfo(), daysSince: daysSinceLastBackup() }),
+    settingsCard,
+    quickOneTapSave,
+    uploadToDrive,
+    listDriveBackups,
+    deliverBackup,
+    buildPrepared,
+    daysSinceLastBackup,
+  };
 })();

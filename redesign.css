@@ -1,0 +1,773 @@
+/* ==========================================================================
+   Mi Cartera iPhone 4.1.0 — Rediseño Visual Radical (Nubank / Revolut Ultra)
+   - Paleta nueva: OLED Pure Black + Royal Indigo / Electric Violet (Oscuro)
+     y Swiss Minimalist White + Royal Indigo (Claro).
+   - Tarjeta Hero estilo tarjeta metálica bancaria (sin banner duplicado).
+   - Barra de navegación flotante tipo Floating Pill Dock.
+   - Atajos circulares estilo app bancaria moderna y botones píldora.
+   ========================================================================== */
+
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --r-xs: 12px;
+  --r-sm: 16px;
+  --r-md: 20px;
+  --r-lg: 24px;
+  --r-xl: 30px;
+  --r-pill: 999px;
+
+  /* Ultra Noir & Electric Violet (Default Dark) */
+  --bg: #000000;
+  --bg-elevated: #0c0c12;
+  --card: #12121a;
+  --white: #12121a;
+  --surface-2: #1b1b26;
+  --surface-3: #252534;
+  --ink: #ffffff;
+  --text: #ffffff;
+  --muted: #9898ad;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.18);
+
+  --accent: #8b5cf6;
+  --accent-2: #6366f1;
+  --accent-soft: rgba(139, 92, 246, 0.16);
+  --green: #22c55e;
+  --green2: rgba(34, 197, 94, 0.15);
+  --soft-green: rgba(34, 197, 94, 0.15);
+  --red: #f43f5e;
+  --amber: #f59e0b;
+  --blue: #38bdf8;
+  --violet: #a78bfa;
+
+  --shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  --shadow-sm: 0 6px 20px rgba(0, 0, 0, 0.35);
+  --glow-accent: 0 10px 28px rgba(124, 58, 237, 0.38);
+}
+
+/* 1. Lienzo OLED negro con aura violeta-índigo superior */
+html,
+body {
+  font-family: var(--font-sans) !important;
+  background: #000000 !important;
+  color: var(--ink) !important;
+  background-image:
+    radial-gradient(ellipse 90% 42% at 50% -12%, rgba(124, 58, 237, 0.28), transparent 68%),
+    radial-gradient(circle at 88% 14%, rgba(99, 102, 241, 0.16), transparent 45%) !important;
+  background-attachment: fixed !important;
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.012em;
+}
+
+.main {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 12px 14px calc(116px + env(safe-area-inset-bottom)) !important;
+}
+
+/* Eliminar el banner duplicado .welcome para un look limpio y directo */
+.welcome {
+  display: none !important;
+}
+
+/* 2. Cabecera minimalista transparente con glassmorphism */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.72) !important;
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+  padding: max(12px, env(safe-area-inset-top)) 14px 10px !important;
+  box-shadow: none !important;
+}
+
+.brandicon {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 50% !important;
+  background: linear-gradient(135deg, #a855f7 0%, #6366f1 100%) !important;
+  color: #ffffff !important;
+  font-weight: 900 !important;
+  box-shadow: var(--glow-accent) !important;
+  border: 0 !important;
+}
+
+.brand b {
+  font-size: 16px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.03em;
+}
+
+.route-switch {
+  border-radius: var(--r-pill) !important;
+  padding: 6px 12px !important;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  background: rgba(139, 92, 246, 0.16) !important;
+  color: #c4b5fd !important;
+  border: 1px solid rgba(167, 139, 250, 0.35) !important;
+}
+
+.topactions .iconbtn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50% !important;
+  background: #181822 !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  color: #ffffff !important;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 3. Tarjeta Hero Bancaria Metálica (Inicio & Caja) */
+.hero-cash,
+.cash-focus,
+.mc-overview {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 85% 18%, rgba(236, 72, 153, 0.32), transparent 48%),
+    radial-gradient(circle at 12% 92%, rgba(56, 189, 248, 0.24), transparent 50%),
+    linear-gradient(135deg, #312e81 0%, #5b21b6 48%, #1e1b4b 100%) !important;
+  border: 1px solid rgba(196, 181, 253, 0.3) !important;
+  border-radius: 28px !important;
+  padding: 24px 22px !important;
+  margin-bottom: 16px !important;
+  box-shadow: 0 20px 44px rgba(76, 29, 149, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
+}
+
+.hero-cash::before,
+.cash-focus::before {
+  content: "";
+  position: absolute;
+  top: 20px;
+  right: 22px;
+  width: 42px;
+  height: 30px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, #fde68a 0%, #f59e0b 60%, #d97706 100%);
+  opacity: 0.88;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+.hero-cash .sub,
+.cash-eyebrow,
+.mc-kicker,
+.mc-overview p,
+.cash-focus p,
+.cash-period {
+  color: rgba(237, 233, 254, 0.82) !important;
+}
+
+.hero-cash strong,
+.cash-balance {
+  font-size: clamp(32px, 9vw, 46px) !important;
+  font-weight: 850 !important;
+  color: #ffffff !important;
+  letter-spacing: -0.04em !important;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+
+.cash-balance.negative {
+  color: #fda4af !important;
+}
+
+/* 4. Atajos Circulares estilo Revolut / Nubank */
+.mc-shortcuts-grid {
+  display: grid !important;
+  grid-template-columns: repeat(4, 1fr) !important;
+  gap: 8px !important;
+  margin: 18px 0 20px !important;
+}
+
+.mc-shortcut-tile,
+.mc-shortcut-tile.accent {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 4px 2px !important;
+  min-height: auto !important;
+  gap: 8px !important;
+  font-size: 11.5px !important;
+  font-weight: 650 !important;
+  color: #e4e4f0 !important;
+}
+
+.mc-shortcut-ico {
+  width: 56px !important;
+  height: 56px !important;
+  border-radius: 50% !important;
+  font-size: 22px !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35) !important;
+}
+
+.mc-shortcuts-grid .mc-shortcut-tile:nth-child(1) .mc-shortcut-ico {
+  background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%) !important;
+  color: #ffffff !important;
+  box-shadow: var(--glow-accent) !important;
+}
+
+.mc-shortcuts-grid .mc-shortcut-tile:nth-child(2) .mc-shortcut-ico {
+  background: #1a1a28 !important;
+  color: #38bdf8 !important;
+}
+
+.mc-shortcuts-grid .mc-shortcut-tile:nth-child(3) .mc-shortcut-ico {
+  background: #1a1a28 !important;
+  color: #f472b6 !important;
+}
+
+.mc-shortcuts-grid .mc-shortcut-tile:nth-child(4) .mc-shortcut-ico {
+  background: #1a1a28 !important;
+  color: #fbbf24 !important;
+}
+
+/* 5. Tarjetas Matte Obsidian */
+.card,
+.metric,
+.mc-chart-card,
+.mc-kpi-card,
+.mc-day-progress,
+.cash-fold,
+.report-month-card,
+.report-metric,
+.daily-chart,
+.route-item,
+.client-map-card,
+.empty {
+  background: var(--card) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 24px !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+
+.card {
+  padding: 18px !important;
+  margin-bottom: 12px !important;
+}
+
+.detailbox,
+.compact-summary,
+.mc-calc-card,
+.mc-guide,
+.mc-step > span,
+.upcoming-values > div,
+.integrity-grid > div,
+.metric .metricicon,
+.metrics > .metric .metricicon {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 16px !important;
+}
+
+.amount,
+.compact-summary strong,
+.mc-calc-card.highlight .mc-calc-val {
+  color: #a78bfa !important;
+}
+
+.mc-day-progress-fill,
+.progress i,
+.mc-progress i,
+.quality-progress i {
+  background: linear-gradient(90deg, #8b5cf6, #ec4899) !important;
+}
+
+.mc-day-progress-bar,
+.progress,
+.mc-progress,
+.quality-progress,
+.mc-storage-bar,
+.mc-rank-bar {
+  background: #1e1e2c !important;
+}
+
+/* 6. Botones Píldora Modernos (Pill CTAs) */
+.btn {
+  border-radius: var(--r-pill) !important;
+  font-weight: 700 !important;
+  min-height: 46px;
+  padding: 10px 18px;
+}
+
+.btn.small {
+  min-height: 36px;
+  padding: 6px 14px !important;
+  font-size: 12px !important;
+}
+
+.btn.primary {
+  background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%) !important;
+  color: #ffffff !important;
+  border: 0 !important;
+  box-shadow: var(--glow-accent) !important;
+}
+
+.btn.secondary {
+  background: rgba(139, 92, 246, 0.14) !important;
+  color: #c4b5fd !important;
+  border: 1px solid rgba(139, 92, 246, 0.32) !important;
+}
+
+.btn.ghost {
+  background: #1b1b26 !important;
+  color: #e4e4f0 !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+}
+
+.btn.danger {
+  background: rgba(244, 63, 94, 0.14) !important;
+  color: #fb7185 !important;
+  border: 1px solid rgba(244, 63, 94, 0.3) !important;
+}
+
+.mc-btn-wa {
+  background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%) !important;
+  color: #ffffff !important;
+  border: 0 !important;
+}
+
+.segments {
+  background: #161622 !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--r-pill) !important;
+  padding: 4px !important;
+}
+
+.segment {
+  border-radius: var(--r-pill) !important;
+}
+
+.segment.active {
+  background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%) !important;
+  color: #ffffff !important;
+  border: 0 !important;
+}
+
+.chip {
+  background: #181824 !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--r-pill) !important;
+  color: #a1a1b5 !important;
+}
+
+.chip.active,
+.mc-theme-btn.active {
+  background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%) !important;
+  color: #ffffff !important;
+  border-color: transparent !important;
+}
+
+.mc-theme-btn {
+  background: #181824 !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 14px !important;
+  color: #e4e4f0 !important;
+}
+
+/* 7. Inputs limpios */
+.search,
+.field input,
+.field select,
+.field textarea,
+.mc-sort-select {
+  background: #181824 !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 16px !important;
+  color: #ffffff !important;
+  min-height: 48px;
+}
+
+.search:focus,
+.field input:focus,
+.field select:focus,
+.field textarea:focus,
+.mc-sort-select:focus {
+  border-color: #8b5cf6 !important;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.25) !important;
+}
+
+/* 8. FLOATING PILL DOCK (Barra de navegación flotante moderna) */
+.tabbar {
+  position: fixed !important;
+  left: 10px !important;
+  right: 10px !important;
+  bottom: max(10px, env(safe-area-inset-bottom)) !important;
+  max-width: 640px;
+  margin: 0 auto !important;
+  border-radius: 28px !important;
+  background: rgba(18, 18, 28, 0.86) !important;
+  -webkit-backdrop-filter: saturate(200%) blur(26px);
+  backdrop-filter: saturate(200%) blur(26px);
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  padding: 7px 6px !important;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+.tabbar .tab {
+  color: #8c8ca4 !important;
+  gap: 2px !important;
+  padding: 3px 1px !important;
+}
+
+.tabbar .tab span {
+  width: 38px;
+  height: 30px;
+  border-radius: var(--r-pill) !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+
+.tabbar .tab svg {
+  width: 19px;
+  height: 19px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tabbar .tab.active {
+  color: #ffffff !important;
+}
+
+.tabbar .tab.active span {
+  background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 100%) !important;
+  color: #ffffff !important;
+  border: 0 !important;
+  box-shadow: 0 6px 16px rgba(124, 58, 237, 0.45);
+}
+
+.tabbar .tab small {
+  font-size: 9.5px !important;
+  font-weight: 700 !important;
+}
+
+.fab {
+  bottom: calc(88px + env(safe-area-inset-bottom)) !important;
+  right: 16px !important;
+  width: 58px !important;
+  height: 58px !important;
+  border-radius: 50% !important;
+  background: linear-gradient(135deg, #a855f7 0%, #6366f1 100%) !important;
+  color: #ffffff !important;
+  border: 0 !important;
+  box-shadow: 0 14px 32px rgba(124, 58, 237, 0.52) !important;
+}
+
+/* 9. Modales Bottom Sheet con tirador iOS */
+.modalback {
+  background: rgba(0, 0, 0, 0.76) !important;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+.modal {
+  background: #101018 !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-radius: 30px !important;
+}
+
+@media (max-width: 640px) {
+  .modal {
+    border-radius: 30px 30px 0 0 !important;
+    border-bottom: 0 !important;
+    padding-top: 12px !important;
+  }
+  .modal::before {
+    content: "";
+    display: block;
+    width: 42px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.25);
+    margin: 0 auto 12px;
+  }
+}
+
+.toast {
+  border-radius: var(--r-pill) !important;
+  background: #1d1b38 !important;
+  border: 1px solid rgba(167, 139, 250, 0.45) !important;
+  color: #ffffff !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
+}
+
+/* ==========================================================================
+   10. MODO CLARO RADICAL (Swiss Minimalist White & Royal Indigo)
+   ========================================================================== */
+html[data-theme="light"] {
+  --bg: #f3f4f8;
+  --bg-elevated: #ffffff;
+  --card: #ffffff;
+  --white: #ffffff;
+  --surface-2: #eef0f6;
+  --ink: #0f111a;
+  --text: #0f111a;
+  --muted: #5c6278;
+  --line: rgba(15, 17, 26, 0.08);
+  --green: #16a34a;
+  --red: #e11d48;
+  --amber: #d97706;
+  --shadow: 0 12px 32px rgba(15, 17, 26, 0.08);
+  --shadow-sm: 0 4px 16px rgba(15, 17, 26, 0.05);
+}
+
+html[data-theme="light"],
+html[data-theme="light"] body {
+  background: #f3f4f8 !important;
+  background-image: radial-gradient(ellipse 85% 35% at 50% -10%, rgba(99, 102, 241, 0.14), transparent 65%) !important;
+  color: #0f111a !important;
+}
+
+html[data-theme="light"] .topbar {
+  background: rgba(243, 244, 248, 0.84) !important;
+  border-bottom-color: rgba(15, 17, 26, 0.07) !important;
+}
+
+html[data-theme="light"] .topactions .iconbtn {
+  background: #ffffff !important;
+  color: #0f111a !important;
+  border-color: rgba(15, 17, 26, 0.1) !important;
+  box-shadow: 0 2px 8px rgba(15, 17, 26, 0.06);
+}
+
+html[data-theme="light"] .route-switch {
+  background: #ede9fe !important;
+  color: #5b21b6 !important;
+  border-color: #c4b5fd !important;
+}
+
+html[data-theme="light"] .hero-cash,
+html[data-theme="light"] .cash-focus,
+html[data-theme="light"] .mc-overview {
+  background:
+    radial-gradient(circle at 85% 18%, rgba(236, 72, 153, 0.28), transparent 48%),
+    linear-gradient(135deg, #4f46e5 0%, #7c3aed 58%, #3730a3 100%) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+}
+
+html[data-theme="light"] .hero-cash strong,
+html[data-theme="light"] .cash-balance,
+html[data-theme="light"] .mc-overview h2 {
+  color: #ffffff !important;
+}
+
+html[data-theme="light"] .hero-cash .sub,
+html[data-theme="light"] .cash-eyebrow,
+html[data-theme="light"] .mc-kicker,
+html[data-theme="light"] .mc-overview p,
+html[data-theme="light"] .cash-focus p,
+html[data-theme="light"] .cash-period {
+  color: rgba(255, 255, 255, 0.86) !important;
+}
+
+html[data-theme="light"] .mc-shortcut-tile {
+  color: #1e2235 !important;
+}
+
+html[data-theme="light"] .mc-shortcuts-grid .mc-shortcut-tile:nth-child(n+2) .mc-shortcut-ico {
+  background: #ffffff !important;
+  border-color: rgba(15, 17, 26, 0.08) !important;
+  box-shadow: 0 6px 18px rgba(15, 17, 26, 0.07) !important;
+}
+
+html[data-theme="light"] .tabbar {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(15, 17, 26, 0.1) !important;
+  box-shadow: 0 14px 36px rgba(15, 17, 26, 0.14) !important;
+}
+
+html[data-theme="light"] .tabbar .tab {
+  color: #6b7280 !important;
+}
+
+html[data-theme="light"] .tabbar .tab.active {
+  color: #4f46e5 !important;
+}
+
+html[data-theme="light"] .btn.secondary {
+  background: #ede9fe !important;
+  color: #5b21b6 !important;
+  border-color: #c4b5fd !important;
+}
+
+html[data-theme="light"] .btn.ghost,
+html[data-theme="light"] .mc-theme-btn,
+html[data-theme="light"] .chip {
+  background: #eef0f6 !important;
+  color: #1f2437 !important;
+  border-color: rgba(15, 17, 26, 0.08) !important;
+}
+
+html[data-theme="light"] .search,
+html[data-theme="light"] .field input,
+html[data-theme="light"] .field select,
+html[data-theme="light"] .field textarea,
+html[data-theme="light"] .mc-sort-select {
+  background: #ffffff !important;
+  color: #0f111a !important;
+  border-color: rgba(15, 17, 26, 0.12) !important;
+}
+
+html[data-theme="light"] .modal {
+  background: #ffffff !important;
+  color: #0f111a !important;
+  border-color: rgba(15, 17, 26, 0.1) !important;
+}
+
+html[data-theme="light"] .modal::before {
+  background: rgba(15, 17, 26, 0.18);
+}
+
+html[data-theme="light"] .amount,
+html[data-theme="light"] .compact-summary strong {
+  color: #4f46e5 !important;
+}
+
+html[data-theme="light"] .mc-day-progress-bar,
+html[data-theme="light"] .progress,
+html[data-theme="light"] .mc-progress,
+html[data-theme="light"] .mc-storage-bar,
+html[data-theme="light"] .mc-rank-bar {
+  background: #e5e7f0 !important;
+}
+
+/* ==========================================================================
+   11. Resaltado fuerte para créditos ATRASADOS y VENCIDOS (v4.2.2)
+   ========================================================================== */
+article.card.mc-card-overdue,
+article.card.mc-card-expired {
+  border: 1.5px solid rgba(244, 63, 94, 0.65) !important;
+  border-left: 6px solid #f43f5e !important;
+  background: linear-gradient(145deg, rgba(244, 63, 94, 0.16) 0%, #14101a 55%, #12121a 100%) !important;
+  box-shadow: 0 10px 26px rgba(244, 63, 94, 0.22) !important;
+}
+
+article.card.mc-card-expired {
+  border-color: #fb7185 !important;
+  border-left-color: #e11d48 !important;
+  background: linear-gradient(145deg, rgba(225, 29, 72, 0.24) 0%, #190e17 58%, #12121a 100%) !important;
+  box-shadow: 0 12px 30px rgba(225, 29, 72, 0.3) !important;
+}
+
+.mc-overdue-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  margin-bottom: 10px;
+  border-radius: 999px;
+  background: rgba(244, 63, 94, 0.22);
+  border: 1px solid rgba(251, 113, 133, 0.55);
+  color: #fda4af;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.mc-overdue-banner.expired {
+  background: #e11d48;
+  border-color: #fb7185;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(225, 29, 72, 0.42);
+}
+
+html[data-theme="light"] article.card.mc-card-overdue {
+  background: linear-gradient(145deg, #fff1f2 0%, #ffffff 70%) !important;
+  border-color: #fda4af !important;
+  border-left: 6px solid #e11d48 !important;
+  box-shadow: 0 8px 22px rgba(225, 29, 72, 0.12) !important;
+}
+
+html[data-theme="light"] article.card.mc-card-expired {
+  background: linear-gradient(145deg, #ffe4e6 0%, #fff5f6 75%) !important;
+  border-color: #f43f5e !important;
+  border-left: 6px solid #be123c !important;
+}
+
+html[data-theme="light"] .mc-overdue-banner {
+  background: #ffe4e6;
+  border-color: #fda4af;
+  color: #be123c;
+}
+
+html[data-theme="light"] .mc-overdue-banner.expired {
+  background: #e11d48;
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   12. Insignia destacada de Parcelas / Cuotas por cliente (v4.2.3)
+   ========================================================================== */
+.mc-parcela-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.22), rgba(99, 102, 241, 0.14));
+  border: 1px solid rgba(167, 139, 250, 0.45);
+  font-size: 12.5px;
+  color: #ede9fe;
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-parcela-pill b {
+  font-size: 14px;
+  font-weight: 850;
+  color: #ffffff;
+}
+
+.mc-parcela-left {
+  font-size: 11px;
+  font-weight: 750;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  color: #c4b5fd;
+}
+
+.mc-parcela-pill.done {
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #bbf7d0;
+}
+
+.mc-parcela-pill.done .mc-parcela-left {
+  background: rgba(34, 197, 94, 0.24);
+  color: #4ade80;
+}
+
+html[data-theme="light"] .mc-parcela-pill {
+  background: linear-gradient(135deg, #ede9fe, #e0e7ff);
+  border-color: #a5b4fc;
+  color: #3730a3;
+}
+
+html[data-theme="light"] .mc-parcela-pill b {
+  color: #312e81;
+}
+
+html[data-theme="light"] .mc-parcela-left {
+  background: #ffffff;
+  color: #4f46e5;
+}
+
+html[data-theme="light"] .mc-parcela-pill.done {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #166534;
+}
